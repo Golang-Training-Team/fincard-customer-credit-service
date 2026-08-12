@@ -10,9 +10,11 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/api .
 
 FROM gcr.io/distroless/static-debian12
 
-COPY --from=build /out/api /api
-COPY config /config
+WORKDIR /app
+
+COPY --from=build /out/api /app/api
+COPY config /app/config
 
 EXPOSE 8080
 
-ENTRYPOINT ["/api"]
+ENTRYPOINT ["/app/api"]
