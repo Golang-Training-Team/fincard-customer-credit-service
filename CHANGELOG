@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Fixed lint error check in handler for not assign error response
+- Fixed load default configurations first then environment specific configurations overrides in `./config/appconfig.go` and `Makefile`
 
 ### Added
 

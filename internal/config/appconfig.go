@@ -13,24 +13,29 @@ type AppConfig struct {
 }
 
 func LoadAppConfig(path string) (AppConfig, error) {
-	// 1. Read config from the requested path
-	values, err := readConfigFile(path)
+	values := make(map[string]string)
+
+	defaultConfigPath := "config/settings.cfg"
+	// Load default configuration first.
+	rootValues, err := readConfigFile(defaultConfigPath)
 	if err != nil {
 		return AppConfig{}, err
 	}
 
-	// 2. If the path is not the root config/settings.cfg, and root config/settings.cfg exists,
-	// load it and override values.
-	rootPath := "config/settings.cfg"
-	if path != rootPath {
-		if _, err := os.Stat(rootPath); err == nil {
-			overrideValues, err := readConfigFile(rootPath)
-			if err == nil {
-				for k, v := range overrideValues {
-					if v != "" {
-						values[k] = v
-					}
-				}
+	for k, v := range rootValues {
+		values[k] = v
+	}
+
+	// Load environment-specific configuration overrides.
+	if path != defaultConfigPath {
+		envValues, err := readConfigFile(path)
+		if err != nil {
+			return AppConfig{}, err
+		}
+
+		for k, v := range envValues {
+			if v != "" {
+				values[k] = v
 			}
 		}
 	}

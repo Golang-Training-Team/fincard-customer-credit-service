@@ -23,9 +23,9 @@ build:
 define load_env
 	set -euo pipefail; \
 	set -a; \
-	source "config/$(CONFIG)/settings.cfg"; \
-	if [ -f "config/settings.cfg" ]; then \
-		source "config/settings.cfg"; \
+	source "config/settings.cfg"; \
+	if [ -f "config/$(CONFIG)/settings.cfg" ]; then \
+		source "config/$(CONFIG)/settings.cfg"; \
 	fi; \
 	set +a; \
 	ECR_REGISTRY="$${AWS_ACCOUNT_ID}.dkr.ecr.$${AWS_REGION}.amazonaws.com"; \
