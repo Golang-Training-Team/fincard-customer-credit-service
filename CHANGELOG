@@ -1,0 +1,12 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+## [0.1.0] - 2026-08-12
+
+### Added
+
+- Initial Buildkite-based Go service skeleton.
+- Domain-based structure temporary for `card`, `customer`.
+- Basic REST endpoints for `card`, `customer`, CloudFormation templates, and Dockerfile.
+- Added AWS CloudFormation templates for: DynamoDB, ECR, ECS

@@ -1,0 +1,250 @@
+swagger: "2.0"
+
+info:
+  title: Fincard Customer Credit Service API
+  version: 0.1.0
+
+paths:
+  /healthz:
+    get:
+      summary: Health Check
+      description: Returns the health status of the service.
+      tags:
+        - Health
+      responses:
+        "200":
+          description: Service is healthy
+          schema:
+            type: object
+            properties:
+              status:
+                type: string
+                example: ok
+
+  /cards:
+    get:
+      summary: List cards
+      description: Retrieve a list of all cards.
+      tags:
+        - Cards
+      responses:
+        "200":
+          description: A list of cards
+          schema:
+            type: array
+            items:
+              $ref: "#/definitions/Card"
+        "500":
+          $ref: "#/responses/InternalServerError"
+
+    post:
+      summary: Create card
+      description: Create a new credit card record.
+      tags:
+        - Cards
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: "#/definitions/CardRegisterInput"
+      responses:
+        "201":
+          description: Card created successfully
+          schema:
+            $ref: "#/definitions/Card"
+        "400":
+          $ref: "#/responses/BadRequest"
+
+  /cards/{id}:
+    get:
+      summary: Get card by ID
+      description: Retrieve details of a card by its unique identifier.
+      tags:
+        - Cards
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The unique identifier of the card
+          type: string
+          format: string
+          x-example: card-123
+      responses:
+        "200":
+          description: Card details
+          schema:
+            $ref: "#/definitions/Card"
+        "404":
+          $ref: "#/responses/NotFound"
+
+  /customers:
+    get:
+      summary: List customers
+      description: Retrieve a list of all customers.
+      tags:
+        - Customers
+      responses:
+        "200":
+          description: A list of customers
+          schema:
+            type: array
+            items:
+              $ref: "#/definitions/Customer"
+        "500":
+          $ref: "#/responses/InternalServerError"
+
+    post:
+      summary: Create customer
+      description: Register/create a new customer.
+      tags:
+        - Customers
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: "#/definitions/CustomerRegisterInput"
+      responses:
+        "201":
+          description: Customer created successfully
+          schema:
+            $ref: "#/definitions/Customer"
+        "400":
+          $ref: "#/responses/BadRequest"
+
+  /customers/{id}:
+    get:
+      summary: Get customer by ID
+      description: Retrieve details of a customer by their unique identifier.
+      tags:
+        - Customers
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The unique identifier of the customer
+          type: string
+          x-example: cust-123
+      responses:
+        "200":
+          description: Customer details
+          schema:
+            $ref: "#/definitions/Customer"
+        "404":
+          $ref: "#/responses/NotFound"
+
+definitions:
+  Customer:
+    type: object
+    properties:
+      id:
+        type: string
+        example: cust-123
+      name:
+        type: string
+        example: Jane Doe
+      phone_number:
+        type: string
+        example: "+1234567890"
+      email:
+        type: string
+        format: email
+        example: jane.doe@example.com
+      cognito_sub:
+        type: string
+        example: sub-uuid-1234
+      is_active:
+        type: boolean
+        example: true
+      role:
+        type: string
+        example: USER
+      dob:
+        type: string
+        example: "1990-01-01"
+
+  CustomerRegisterInput:
+    type: object
+    required:
+      - name
+      - phone_number
+      - email
+    properties:
+      name:
+        type: string
+        minLength: 2
+        maxLength: 100
+        example: Jane Doe
+      phone_number:
+        type: string
+        minLength: 10
+        maxLength: 15
+        example: "+1234567890"
+      email:
+        type: string
+        format: email
+        example: jane.doe@example.com
+
+  Card:
+    type: object
+    properties:
+      id:
+        type: string
+        example: card-123
+      customer_id:
+        type: string
+        example: cust-123
+      masked_pan:
+        type: string
+        example: "**** **** **** 1234"
+      expiry_date:
+        type: string
+        example: "12/28"
+      is_active:
+        type: boolean
+        example: true
+      is_block:
+        type: boolean
+        example: false
+      status:
+        type: string
+        example: ACTIVE
+
+  CardRegisterInput:
+    type: object
+    required:
+      - customer_id
+      - masked_pan
+    properties:
+      customer_id:
+        type: string
+        example: cust-123
+      masked_pan:
+        type: string
+        minLength: 16
+        maxLength: 16
+        example: "1234567890123456"
+
+  ErrorResponse:
+    type: object
+    properties:
+      error:
+        type: string
+        example: Resource not found
+
+responses:
+  BadRequest:
+    description: Bad Request
+    schema:
+      $ref: "#/definitions/ErrorResponse"
+
+  NotFound:
+    description: Not Found
+    schema:
+      $ref: "#/definitions/ErrorResponse"
+
+  InternalServerError:
+    description: Internal Server Error
+    schema:
+      $ref: "#/definitions/ErrorResponse"
