@@ -4,9 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [0.1.0] - 2026-08-12
 
+### Removed
+
+- Removed `card` domain
+- Removed configuration of table in DynamoDB
+
+### Fixed
+
+- Fixed lint error check in handler for not assign error response
+
 ### Added
 
 - Initial Buildkite-based Go service skeleton.
-- Domain-based structure temporary for `card`, `customer`.
-- Basic REST endpoints for `card`, `customer`, CloudFormation templates, and Dockerfile.
+- Domain-based structure temporary for `customer`.
+- Basic REST endpoints for `customer`, CloudFormation templates, and Dockerfile.
 - Added AWS CloudFormation templates for: DynamoDB, ECR, ECS

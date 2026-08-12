@@ -30,21 +30,3 @@ Resources:
           Value: !Ref AppName
         - Key: Environment
           Value: !Ref EnvironmentName
-
-  # 2. DynamoDB Table for Card
-  CardsTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: id
-          AttributeType: S
-      KeySchema:
-        - AttributeName: id
-          KeyType: HASH
-      TableName: !Sub ${AppName}-cards-${EnvironmentName}
-      Tags:
-        - Key: AppName
-          Value: !Ref AppName
-        - Key: Environment
-          Value: !Ref EnvironmentName
