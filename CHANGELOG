@@ -19,3 +19,4 @@ All notable changes to this project will be documented in this file.
 - Domain-based structure temporary for `customer`.
 - Basic REST endpoints for `customer`, CloudFormation templates, and Dockerfile.
 - Added AWS CloudFormation templates for: DynamoDB, ECR, ECS
+- Added describe service source code in `README`

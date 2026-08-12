@@ -21,63 +21,6 @@ paths:
                 type: string
                 example: ok
 
-  /cards:
-    get:
-      summary: List cards
-      description: Retrieve a list of all cards.
-      tags:
-        - Cards
-      responses:
-        "200":
-          description: A list of cards
-          schema:
-            type: array
-            items:
-              $ref: "#/definitions/Card"
-        "500":
-          $ref: "#/responses/InternalServerError"
-
-    post:
-      summary: Create card
-      description: Create a new credit card record.
-      tags:
-        - Cards
-      parameters:
-        - name: body
-          in: body
-          required: true
-          schema:
-            $ref: "#/definitions/CardRegisterInput"
-      responses:
-        "201":
-          description: Card created successfully
-          schema:
-            $ref: "#/definitions/Card"
-        "400":
-          $ref: "#/responses/BadRequest"
-
-  /cards/{id}:
-    get:
-      summary: Get card by ID
-      description: Retrieve details of a card by its unique identifier.
-      tags:
-        - Cards
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: The unique identifier of the card
-          type: string
-          format: string
-          x-example: card-123
-      responses:
-        "200":
-          description: Card details
-          schema:
-            $ref: "#/definitions/Card"
-        "404":
-          $ref: "#/responses/NotFound"
-
   /customers:
     get:
       summary: List customers
@@ -185,46 +128,6 @@ definitions:
         type: string
         format: email
         example: jane.doe@example.com
-
-  Card:
-    type: object
-    properties:
-      id:
-        type: string
-        example: card-123
-      customer_id:
-        type: string
-        example: cust-123
-      masked_pan:
-        type: string
-        example: "**** **** **** 1234"
-      expiry_date:
-        type: string
-        example: "12/28"
-      is_active:
-        type: boolean
-        example: true
-      is_block:
-        type: boolean
-        example: false
-      status:
-        type: string
-        example: ACTIVE
-
-  CardRegisterInput:
-    type: object
-    required:
-      - customer_id
-      - masked_pan
-    properties:
-      customer_id:
-        type: string
-        example: cust-123
-      masked_pan:
-        type: string
-        minLength: 16
-        maxLength: 16
-        example: "1234567890123456"
 
   ErrorResponse:
     type: object
