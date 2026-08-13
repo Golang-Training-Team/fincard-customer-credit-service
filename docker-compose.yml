@@ -1,0 +1,19 @@
+services:
+  localstack:
+    container_name: card-onboarding-localstack
+    image: localstack/localstack:4.14
+    ports:
+      - "4566:4566"
+    environment:
+      - DEFAULT_REGION=ap-southeast-1
+      - AWS_DEFAULT_REGION=ap-southeast-1
+      - DOCKER_HOST=unix:///var/run/docker.sock
+    volumes:
+      - "./scripts/localstack-init.sh:/etc/localstack/init/ready.d/init-aws.sh"
+      - "./.localstack:/var/lib/localstack"
+      - "/var/run/docker.sock:/var/run/docker.sock"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
