@@ -13,7 +13,6 @@ fincard-customer-credit-service/
 ├── .buildkite/
 │   └── pipeline.yaml          # Buildkite CI/CD pipeline definition
 ├── cloudformation/
-│   ├── dynamodb.yaml          # AWS CloudFormation stack for DynamoDB table
 │   ├── ecr.yaml               # AWS CloudFormation stack for ECR repository
 │   └── service.yaml           # AWS CloudFormation stack for ECS Fargate service & task definition
 ├── config/
@@ -26,15 +25,6 @@ fincard-customer-credit-service/
 │   ├── config/
 │   │   ├── appconfig.go       # Application config loader (APP_NAME, APP_ADDR)
 │   │   └── envconfig.go       # Environment variable loader (ENV, AWS_REGION, etc.)
-│   ├── customer/
-│   │   ├── error.go           # Domain error definitions (ErrCustomerNotFound)
-│   │   ├── handler.go         # HTTP handlers for customer endpoints
-│   │   ├── handler_test.go    # Unit tests for customer HTTP handlers
-│   │   ├── repository.go      # Repository interface & in-memory implementation
-│   │   ├── route.go           # Route definitions for customer endpoints
-│   │   └── service.go         # Business logic layer for customer management
-│   ├── entity/
-│   │   └── customer.go        # Domain models (Customer, CustomerRegisterInput)
 │   └── internal.go            # Router setup and health check handler
 ├── .golangci.yaml             # Go linter configuration
 ├── Dockerfile                 # Multi-stage Docker build definition
@@ -42,56 +32,15 @@ fincard-customer-credit-service/
 ├── VERSION                    # Service semantic version
 ├── go.mod                     # Go module definition
 ├── main.go                    # Application entry point
-└── swagger.yaml               # OpenAPI 2.0 / Swagger API specification
 ```
 
 ---
 
 ## API Endpoints
 
-The service exposes the following HTTP endpoints (defined in `swagger.yaml`):
-
-| HTTP Method | Endpoint          | Description                       | Request Body            | Success Response | Error Responses             |
-| :---------- | :---------------- | :-------------------------------- | :---------------------- | :--------------- | :-------------------------- |
-| `GET`       | `/healthz`        | Health check endpoint             | N/A                     | `200 OK`         | N/A                         |
-| `GET`       | `/customers`      | Retrieve a list of all customers  | N/A                     | `200 OK`         | `500 Internal Server Error` |
-| `POST`      | `/customers`      | Register / create a new customer  | `CustomerRegisterInput` | `201 Created`    | `400 Bad Request`           |
-| `GET`       | `/customers/{id}` | Get customer details by unique ID | N/A                     | `200 OK`         | `404 Not Found`             |
-
-### Schemas
-
-#### `CustomerRegisterInput` (JSON)
-
-```json
-{
-  "name": "Jane Doe",
-  "phone_number": "+1234567890",
-  "email": "jane.doe@example.com"
-}
-```
-
-#### `Customer` (JSON)
-
-```json
-{
-  "id": "1770871200000",
-  "name": "Jane Doe",
-  "phone_number": "+1234567890",
-  "email": "jane.doe@example.com",
-  "cognito_sub": "123",
-  "is_active": true,
-  "role": "",
-  "dob": ""
-}
-```
-
-#### `ErrorResponse` (JSON)
-
-```json
-{
-  "error": "customer not found"
-}
-```
+| HTTP Method | Endpoint   | Description           | Request Body | Success Response | Error Responses |
+| :---------- | :--------- | :-------------------- | :----------- | :--------------- | :-------------- | --- |
+| `GET`       | `/healthz` | Health check endpoint | N/A          | `200 OK`         | N/A             |     |
 
 ---
 
@@ -151,85 +100,6 @@ curl -X GET http://localhost:8080/healthz
 }
 ```
 
-### 2. Create / Register Customer
-
-```bash
-curl -X POST http://localhost:8080/customers \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Jane Doe",
-    "phone_number": "+1234567890",
-    "email": "jane.doe@example.com"
-  }'
-```
-
-**Response (`201 Created`):**
-
-```json
-{
-  "id": "1770871200000",
-  "name": "Jane Doe",
-  "phone_number": "+1234567890",
-  "email": "jane.doe@example.com",
-  "cognito_sub": "123",
-  "is_active": true,
-  "role": "",
-  "dob": ""
-}
-```
-
-### 3. List All Customers
-
-```bash
-curl -X GET http://localhost:8080/customers
-```
-
-**Response (`200 OK`):**
-
-```json
-[
-  {
-    "id": "1770871200000",
-    "name": "Jane Doe",
-    "phone_number": "+1234567890",
-    "email": "jane.doe@example.com",
-    "cognito_sub": "123",
-    "is_active": true,
-    "role": "",
-    "dob": ""
-  }
-]
-```
-
-### 4. Get Customer by ID
-
-```bash
-curl -X GET http://localhost:8080/customers/1770871200000
-```
-
-**Response (`200 OK`):**
-
-```json
-{
-  "id": "1770871200000",
-  "name": "Jane Doe",
-  "phone_number": "+1234567890",
-  "email": "jane.doe@example.com",
-  "cognito_sub": "123",
-  "is_active": true,
-  "role": "",
-  "dob": ""
-}
-```
-
-**Response (`404 Not Found`):**
-
-```json
-{
-  "error": "customer not found"
-}
-```
-
 ---
 
 ## CI/CD
@@ -262,5 +132,4 @@ Continuous Integration and Continuous Deployment are configured using **Buildkit
 ### AWS Infrastructure (CloudFormation)
 
 - **ECR Repository** (`cloudformation/ecr.yaml`): Provisions container image repository.
-- **DynamoDB Table** (`cloudformation/dynamodb.yaml`): Provisions DynamoDB table for customer storage.
 - **ECS Service** (`cloudformation/service.yaml`): Provisions ECS Task Definition, Fargate Service, IAM roles, and CloudWatch Log Group.
