@@ -1,0 +1,100 @@
+steps:
+  - group: ":white_check_mark: Verify"
+    key: "verify"
+    steps:
+      - label: ":mag: Lint"
+        key: "lint"
+        branches: "main feature/*"
+        agents: &default_agents
+          queue: "kasperdinh-server"
+        command: "make lint"
+
+      - label: ":test_tube: Test"
+        key: "test"
+        branches: "main feature/*"
+        agents: *default_agents
+        command: "make test"
+
+  - label: ":package: Build"
+    key: "build"
+    branches: "main feature/*"
+    depends_on:
+      - "lint"
+      - "test"
+    agents: *default_agents
+    command: "make build"
+    artifact_paths:
+      - "dist/*"
+
+  - group: ":rocket: Deploy DEV"
+    key: "deploy-dev"
+    depends_on: "build"
+    steps:
+      - label: ":aws: Prepare ECR"
+        key: "dev-ecr"
+        branches: "feature/*"
+        agents: *default_agents
+        command: "make deploy-ecr CONFIG=dev"
+
+      - wait
+
+      - label: ":docker: Build image"
+        key: "dev-build-image"
+        branches: "feature/*"
+        agents: *default_agents
+        command: "make build-image CONFIG=dev"
+
+      - wait
+
+      - label: ":docker: Push image"
+        key: "dev-push-image"
+        branches: "feature/*"
+        agents: *default_agents
+        command: "make push-image CONFIG=dev"
+
+      - wait
+
+      - label: ":aws: Deploy infrastructure"
+        key: "dev-infra"
+        branches: "feature/*"
+        agents: *default_agents
+        command: "make deploy-infra CONFIG=dev"
+
+  - block: ":rocket: Release to PROD?"
+    key: "release-prod"
+    branches: "main"
+    depends_on: "build"
+
+  - group: ":rocket: Deploy PROD"
+    key: "deploy-prod"
+    depends_on: "release-prod"
+    steps:
+      - label: ":aws: Prepare ECR"
+        key: "prod-ecr"
+        branches: "main"
+        agents: *default_agents
+        command: "make deploy-ecr CONFIG=prod"
+
+      - wait
+
+      - label: ":docker: Build image"
+        key: "prod-build-image"
+        branches: "main"
+        agents: *default_agents
+        command: "make build-image CONFIG=prod"
+
+      - wait
+
+      - label: ":docker: Push image"
+        key: "prod-push-image"
+        branches: "main"
+        agents: *default_agents
+        command: "make push-image CONFIG=prod"
+
+      - wait
+
+      - label: ":aws: Deploy infrastructure"
+        key: "prod-infra"
+        branches: "main"
+        agents: *default_agents
+        command: "make deploy-infra CONFIG=prod"

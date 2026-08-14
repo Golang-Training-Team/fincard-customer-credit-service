@@ -1,0 +1,190 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: ECS Fargate deployment template for fincard-customer-credit-service
+
+Parameters:
+  AppName:
+    Type: String
+    Default: fincard-customer-credit-service
+    Description: Application name
+
+  EnvironmentName:
+    Type: String
+    Default: dev
+    Description: Environment name
+
+  ImageUrl:
+    Type: String
+    Default: 364077344392.dkr.ecr.ap-southeast-1.amazonaws.com/fincard-customer-credit-service:dev-latest
+    Description: ECR Docker Image URL
+
+  AppConfigPath:
+    Type: String
+    Default: config/dev/settings.cfg
+    Description: Configuration file path inside the container
+
+  VpcName:
+    Type: String
+    Default: golang-training-vpc-id-dev
+    Description: Exported name of the VPC ID
+
+  PublicSubnet1:
+    Type: String
+    Default: golang-training-subnet1-id-dev
+    Description: Exported name of Public Subnet 1 ID
+
+  PublicSubnet2:
+    Type: String
+    Default: golang-training-subnet2-id-dev
+    Description: Exported name of Public Subnet 2 ID
+
+Resources:
+  # 1. Log Group
+  ServiceLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /${AppName}/${EnvironmentName}
+      RetentionInDays: 7
+      Tags:
+        - Key: AppName
+          Value: !Ref AppName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # 2. ECS Task Execution Role (Allows pulling image & writing logs)
+  ECSTaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${AppName}-execution-role-${EnvironmentName}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Tags:
+        - Key: AppName
+          Value: !Ref AppName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # 3. ECS Task Role (Application permissions)
+  ECSTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${AppName}-task-role-${EnvironmentName}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Tags:
+        - Key: AppName
+          Value: !Ref AppName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # 4. Security Group (Allows incoming traffic to port 8080)
+  ECSServiceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub Allow port 8080 access to ${AppName} in ${EnvironmentName}
+      VpcId:
+        Fn::ImportValue: !Ref VpcName
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: AppName
+          Value: !Ref AppName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # 5. Task Definition
+  ECSTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub ${AppName}-${EnvironmentName}
+      Cpu: 256
+      Memory: 512
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !GetAtt ECSTaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt ECSTaskRole.Arn
+      ContainerDefinitions:
+        - Name: !Sub ${AppName}-api
+          Image: !Ref ImageUrl
+          PortMappings:
+            - ContainerPort: 8080
+          Environment:
+            - Name: APP_CONFIG_PATH
+              Value: !Ref AppConfigPath
+            - Name: ENV
+              Value: !Ref EnvironmentName
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref ServiceLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: api
+      Tags:
+        - Key: AppName
+          Value: !Ref AppName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # 6. ECS Service
+  ECSService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Sub ${AppName}-${EnvironmentName}
+      Cluster: !Sub golang-training-${EnvironmentName}
+      TaskDefinition: !Ref ECSTaskDefinition
+      DesiredCount: 1
+      CapacityProviderStrategy:
+        - CapacityProvider: FARGATE_SPOT
+          Weight: 1
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - !Ref ECSServiceSecurityGroup
+          Subnets:
+            - Fn::ImportValue: !Ref PublicSubnet1
+            - Fn::ImportValue: !Ref PublicSubnet2
+      Tags:
+        - Key: AppName
+          Value: !Ref AppName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # 7. ECS Auto Scaling Target
+  ECSAutoScalingTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    DependsOn: ECSService
+    Properties:
+      MaxCapacity: 1
+      MinCapacity: 0
+      ResourceId: !Sub service/golang-training-${EnvironmentName}/${AppName}-${EnvironmentName}
+      ScalableDimension: ecs:service:DesiredCount
+      ServiceNamespace: ecs
+      ScheduledActions:
+        - ScheduledActionName: ScaleDownAtEvening
+          Schedule: "cron(0 10 ? * MON-FRI *)" # 10:00 UTC = 17:00 ICT (Mon-Fri)
+          ScalableTargetAction:
+            MinCapacity: 0
+            MaxCapacity: 0
+        - ScheduledActionName: ScaleUpInMorning
+          Schedule: "cron(0 1 ? * MON-FRI *)" # 01:00 UTC = 08:00 ICT (Mon-Fri)
+          ScalableTargetAction:
+            MinCapacity: 1
+            MaxCapacity: 1
