@@ -33,15 +33,6 @@ define load_env
 	IMAGE_URL="$${ECR_REGISTRY}/$${APP_NAME}:$(CONFIG)-latest"
 endef
 
-check-config:
-	@bash -c '$(load_env); \
-		echo "CONFIG=$${CONFIG}"; \
-		echo "APP_NAME=$${APP_NAME}"; \
-		echo "VPC_NAME=$${VPC_NAME}"; \
-		echo "SUBNET1_NAME=$${SUBNET1_NAME}"; \
-		echo "SUBNET2_NAME=$${SUBNET2_NAME}"; \
-		echo "AWS_REGION=$${AWS_REGION}"'
-
 deploy-ecr:
 	@echo "=== Deploying CloudFormation Stack: ECR Repository ==="
 	@bash -c '$(load_env); \
