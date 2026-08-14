@@ -1,4 +1,4 @@
-.PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra
+.PHONY: lint test build local-up local-down local-db-init deploy deploy-ecr build-image push-image deploy-infra
 
 CONFIG ?= dev
 GOLANGCI_LINT_VERSION ?= latest
@@ -19,6 +19,25 @@ build:
 	@echo "=== Building Application ==="
 	@mkdir -p dist
 	@$(DOCKER_RUN) -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 $(GO_IMAGE) go build -buildvcs=false -o dist/app .
+
+local-up:
+	@echo "=== Starting LocalStack ==="
+	@docker compose up -d
+	@echo "Waiting for LocalStack to become healthy..."
+	@bash -c 'for i in $$(seq 1 30); do \
+		curl -sf http://localhost:4566/_localstack/health >/dev/null 2>&1 && break; \
+		echo "  waiting... ($$i/30)"; \
+		sleep 2; \
+	done'
+	@echo "LocalStack is ready."
+
+local-down:
+	@echo "=== Stopping LocalStack ==="
+	@docker compose down
+
+local-db-init:
+	@echo "=== Initializing DynamoDB tables in LocalStack ==="
+	@bash setup-local-tables.sh
 
 define load_env
 	set -euo pipefail; \
