@@ -27,12 +27,12 @@ Parameters:
     Default: golang-training-vpc-id-dev
     Description: Exported name of the VPC ID
 
-  Subnet1Name:
+  PublicSubnet1:
     Type: String
     Default: golang-training-subnet1-id-dev
     Description: Exported name of Public Subnet 1 ID
 
-  Subnet2Name:
+  PublicSubnet2:
     Type: String
     Default: golang-training-subnet2-id-dev
     Description: Exported name of Public Subnet 2 ID
@@ -159,8 +159,8 @@ Resources:
           SecurityGroups:
             - !Ref ECSServiceSecurityGroup
           Subnets:
-            - Fn::ImportValue: !Ref Subnet1Name
-            - Fn::ImportValue: !Ref Subnet2Name
+            - Fn::ImportValue: !Ref PublicSubnet1
+            - Fn::ImportValue: !Ref PublicSubnet2
       Tags:
         - Key: AppName
           Value: !Ref AppName

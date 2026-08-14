@@ -75,8 +75,8 @@ deploy-infra:
 				ImageUrl="$${IMAGE_URL}" \
 				AppConfigPath="config/$(CONFIG)/settings.cfg" \
 				VpcName="$${VPC_NAME}" \
-				Subnet1Name="$${SUBNET1_NAME}" \
-				Subnet2Name="$${SUBNET2_NAME}"'; \
+				PublicSubnet1="$${PUBLIC_SUBNET1}" \
+				PublicSubnet2="$${PUBLIC_SUBNET2}"'; \
 	echo "=== Deployment to $(CONFIG) completed successfully! ==="
 
 deploy:  build-image push-image deploy-ecr deploy-infra
