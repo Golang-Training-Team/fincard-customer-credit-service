@@ -61,7 +61,8 @@ push-image:
 		docker push "$${IMAGE_URL}"'
 
 deploy-infra:
-		echo "=== Deploying CloudFormation Stack: ECS Service ==="; \
+	@echo "=== Deploying CloudFormation Stack: ECS Service ==="
+	@bash -c '$(load_env); \
 		aws cloudformation deploy \
 			--template-file cloudformation/service.yaml \
 			--stack-name "$${APP_NAME}-api-$(CONFIG)" \
@@ -74,7 +75,7 @@ deploy-infra:
 				AppConfigPath="config/$(CONFIG)/settings.cfg" \
 				VpcName="$${VPC_NAME}" \
 				Subnet1Name="$${SUBNET1_NAME}" \
-				Subnet2Name="$${SUBNET2_NAME}"; \
-		echo "=== Deployment to $(CONFIG) completed successfully! ==="'
+				Subnet2Name="$${SUBNET2_NAME}"'; \
+	echo "=== Deployment to $(CONFIG) completed successfully! ==="
 
 deploy:  build-image push-image deploy-ecr deploy-infra
