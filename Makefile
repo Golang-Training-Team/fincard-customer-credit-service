@@ -61,16 +61,6 @@ push-image:
 		docker push "$${IMAGE_URL}"'
 
 deploy-infra:
-	@echo "=== Deploying CloudFormation Stack: DynamoDB ==="
-	@bash -c '$(load_env); \
-		aws cloudformation deploy \
-			--template-file cloudformation/dynamodb.yaml \
-			--stack-name "$${APP_NAME}-db-$(CONFIG)" \
-			--capabilities CAPABILITY_IAM \
-			--no-fail-on-empty-changeset \
-			--parameter-overrides \
-				AppName="$${APP_NAME}" \
-				EnvironmentName="$(CONFIG)"; \
 		echo "=== Deploying CloudFormation Stack: ECS Service ==="; \
 		aws cloudformation deploy \
 			--template-file cloudformation/service.yaml \

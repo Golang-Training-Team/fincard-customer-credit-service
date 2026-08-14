@@ -3,17 +3,10 @@ package internal
 import (
 	"encoding/json"
 	"net/http"
-
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 )
 
 func NewRouter() http.Handler {
-	customerRepo := customer.NewRepository()
-	customerService := customer.NewService(customerRepo)
-
 	mux := http.NewServeMux()
-
-	customer.RegisterRoutes(mux, customerService)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
