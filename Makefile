@@ -1,4 +1,24 @@
-.PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra
+.PHONY: help lint test build deploy deploy-ecr build-image push-image deploy-infra \
+       local-up local-down local-db-init local-db-reset
+
+## — Local Development ———————————————————————————————————————————————
+
+help: ## Show this help message
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+
+local-up: ## Start LocalStack container in background
+	docker compose up -d
+
+local-down: ## Stop and remove LocalStack container
+	docker compose down
+
+local-db-init: ## Initialize DynamoDB tables on LocalStack
+	scripts/setup-local-tables.sh
+
+local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-initialize DynamoDB tables
+
+## — Build & Quality —————————————————————————————————————————————————
 
 CONFIG ?= dev
 GOLANGCI_LINT_VERSION ?= latest
@@ -6,16 +26,16 @@ GO_IMAGE ?= golang:1.25.12
 LINT_IMAGE ?= golangci/golangci-lint:$(GOLANGCI_LINT_VERSION)
 DOCKER_RUN = docker run --rm -v "$(PWD):/app" -w /app
 
-lint:
+lint: ## Run golangci-lint
 	@echo "=== Running Linter ==="
 	@$(DOCKER_RUN) $(LINT_IMAGE) golangci-lint run -c .golangci.yaml ./...
 
-test:
+test: ## Run unit tests with coverage
 	@echo "=== Running Unit Tests ==="
 	@mkdir -p dist
 	@$(DOCKER_RUN) $(GO_IMAGE) go test ./... -coverprofile=dist/coverage.out
 
-build:
+build: ## Build Linux binary to dist/app
 	@echo "=== Building Application ==="
 	@mkdir -p dist
 	@$(DOCKER_RUN) -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 $(GO_IMAGE) go build -buildvcs=false -o dist/app .
@@ -33,7 +53,9 @@ define load_env
 	IMAGE_URL="$${ECR_REGISTRY}/$${APP_NAME}:$(CONFIG)-latest"
 endef
 
-deploy-ecr:
+## — Deploy ——————————————————————————————————————————————————————————————
+
+deploy-ecr: ## Deploy ECR CloudFormation stack
 	@echo "=== Deploying CloudFormation Stack: ECR Repository ==="
 	@bash -c '$(load_env); \
 		aws cloudformation deploy \
@@ -42,7 +64,7 @@ deploy-ecr:
 			--no-fail-on-empty-changeset \
 			--parameter-overrides AppName="$${APP_NAME}"'
 
-build-image:
+build-image: ## Build Docker image with cache support
 	@echo "=== Building Docker Image ==="
 	@bash -c '$(load_env); \
 		echo "=== Optimizing Docker Build: pulling previous image as cache source ==="; \
@@ -53,7 +75,7 @@ build-image:
 			docker build --no-cache -t "$${IMAGE_URL}" .; \
 		}'
 
-push-image:
+push-image: ## Push Docker image to ECR
 	@echo "=== Pushing Docker Image to ECR ==="
 	@bash -c '$(load_env); \
 		echo "=== Logging in to Amazon ECR ==="; \
@@ -61,7 +83,7 @@ push-image:
 		echo "=== Pushing Docker Image ==="; \
 		docker push "$${IMAGE_URL}"'
 
-deploy-infra:
+deploy-infra: ## Deploy ECS service CloudFormation stack
 	@echo "=== Deploying CloudFormation Stack: ECS Service ==="
 	@bash -c '$(load_env); \
 		aws cloudformation deploy \
@@ -79,4 +101,4 @@ deploy-infra:
 				PublicSubnet2="$${PUBLIC_SUBNET2}"'; \
 	echo "=== Deployment to $(CONFIG) completed successfully! ==="
 
-deploy:  build-image push-image deploy-ecr deploy-infra
+deploy: build-image push-image deploy-ecr deploy-infra ## Full deploy pipeline (build, push, infra)
