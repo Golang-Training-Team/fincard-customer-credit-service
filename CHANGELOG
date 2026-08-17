@@ -2,14 +2,6 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.4.0] - 2026-08-17
-
-### Added
-
-- Makefile targets `local-up`, `local-down`, `local-db-init`, `local-db-reset` for local development with LocalStack.
-- Self-documenting `make help` target listing all available commands.
-- Section 3 (Local Development with LocalStack) in README.
-
 ## [0.3.0] - 2026-08-17
 
 ### Added

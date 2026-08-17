@@ -12,8 +12,6 @@ The codebase follows standard Go project conventions with clear separation of co
 fincard-customer-credit-service/
 ├── .buildkite/
 │   └── pipeline.yaml          # Buildkite CI/CD pipeline definition
-├── scripts/
-│   └── setup-local-dynamodb.sh  # DynamoDB table initialization script for LocalStack
 ├── cloudformation/
 │   ├── ecr.yaml               # AWS CloudFormation stack for ECR repository
 │   └── service.yaml           # AWS CloudFormation stack for ECS Fargate service & task definition
@@ -29,7 +27,6 @@ fincard-customer-credit-service/
 │   │   └── envconfig.go       # Environment variable loader (ENV, AWS_REGION, etc.)
 │   └── internal.go            # Router setup and health check handler
 ├── .golangci.yaml             # Go linter configuration
-├── docker-compose.yml         # LocalStack container configuration
 ├── Dockerfile                 # Multi-stage Docker build definition
 ├── Makefile                   # Build, test, lint, containerize, and deploy commands
 ├── VERSION                    # Service semantic version
@@ -83,30 +80,7 @@ make test
 
 # Build Linux binary (saved to dist/app)
 make build
-
-# Show all available targets
-make help
 ```
-
-### 3. Local Development with LocalStack
-
-LocalStack is used to emulate AWS services (DynamoDB, S3, Events) locally via Docker Compose.
-
-```bash
-# Start LocalStack container in the background
-make local-up
-
-# Initialize DynamoDB tables on the running LocalStack instance
-make local-db-init
-
-# Tear down, restart container, and re-initialize tables in one step
-make local-db-reset
-
-# Stop and remove the LocalStack container
-make local-down
-```
-
-**Prerequisite:** `scripts/setup-local-dynamodb.sh` must be executable (`chmod +x scripts/setup-local-dynamodb.sh`).
 
 ---
 
