@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-08-17
+
+### Added
+
+- Added LocalStack mock settings in `config/dev/settings.cfg` (`aws_endpoint`, `aws_region`, `dynamodb_table`, `log_level`) for local development.
+- `AppConfig` now exposes `RawSettings()` so config file values flow into `EnvConfig` as fallbacks.
+- `LoadEnvConfig` accepts a config map with precedence: env var → config file → hardcoded default.
+
 ## [0.2.1] - 2026-08-17
 
 ### Added

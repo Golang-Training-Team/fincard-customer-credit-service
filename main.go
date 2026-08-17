@@ -19,7 +19,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	envConfig := config.LoadEnvConfig()
+	envConfig := config.LoadEnvConfig(appConfig.RawSettings())
 
 	log.Printf("starting %s on %s in %s environment", appConfig.AppName, appConfig.AppAddr, envConfig.Env)
 

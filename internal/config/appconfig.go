@@ -8,8 +8,9 @@ import (
 )
 
 type AppConfig struct {
-	AppName string
-	AppAddr string
+	AppName  string
+	AppAddr  string
+	rawSettings map[string]string
 }
 
 func LoadAppConfig(path string) (AppConfig, error) {
@@ -41,8 +42,9 @@ func LoadAppConfig(path string) (AppConfig, error) {
 	}
 
 	settings := AppConfig{
-		AppName: values["APP_NAME"],
-		AppAddr: values["APP_ADDR"],
+		AppName:     values["APP_NAME"],
+		AppAddr:     values["APP_ADDR"],
+		rawSettings: values,
 	}
 
 	if settings.AppName == "" {
@@ -53,6 +55,11 @@ func LoadAppConfig(path string) (AppConfig, error) {
 	}
 
 	return settings, nil
+}
+
+// RawSettings returns the merged key-value pairs from the loaded config files.
+func (a AppConfig) RawSettings() map[string]string {
+	return a.rawSettings
 }
 
 func readConfigFile(path string) (map[string]string, error) {
