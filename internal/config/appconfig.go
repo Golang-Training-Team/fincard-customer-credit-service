@@ -8,8 +8,8 @@ import (
 )
 
 type AppConfig struct {
-	AppName  string
-	AppAddr  string
+	AppName     string
+	AppAddr     string
 	rawSettings map[string]string
 }
 

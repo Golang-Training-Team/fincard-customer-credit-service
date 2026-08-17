@@ -14,7 +14,7 @@ local-down: ## Stop and remove LocalStack container
 	docker compose down
 
 local-db-init: ## Initialize DynamoDB tables on LocalStack
-	scripts/setup-local-tables.sh
+	scripts/setup-local-dynamodb.sh
 
 local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-initialize DynamoDB tables
 

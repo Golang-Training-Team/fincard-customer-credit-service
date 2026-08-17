@@ -13,7 +13,7 @@ fincard-customer-credit-service/
 ├── .buildkite/
 │   └── pipeline.yaml          # Buildkite CI/CD pipeline definition
 ├── scripts/
-│   └── setup-local-tables.sh  # DynamoDB table initialization script for LocalStack
+│   └── setup-local-dynamodb.sh  # DynamoDB table initialization script for LocalStack
 ├── cloudformation/
 │   ├── ecr.yaml               # AWS CloudFormation stack for ECR repository
 │   └── service.yaml           # AWS CloudFormation stack for ECS Fargate service & task definition
@@ -106,7 +106,7 @@ make local-db-reset
 make local-down
 ```
 
-**Prerequisite:** `scripts/setup-local-tables.sh` must be executable (`chmod +x scripts/setup-local-tables.sh`).
+**Prerequisite:** `scripts/setup-local-dynamodb.sh` must be executable (`chmod +x scripts/setup-local-dynamodb.sh`).
 
 ---
 
