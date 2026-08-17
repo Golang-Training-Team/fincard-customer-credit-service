@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] - 2026-08-17
+
+### Added
+
+- Added `docker-compose.yml` with LocalStack (DynamoDB, Events, S3) for local development.
+
 ## [0.1.0] - 2026-08-12
 
 ### Added
