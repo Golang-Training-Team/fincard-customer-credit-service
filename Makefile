@@ -1,10 +1,27 @@
-.PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra
+.PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra local-up local-down local-db-init local-db-reset help
 
 CONFIG ?= dev
 GOLANGCI_LINT_VERSION ?= latest
 GO_IMAGE ?= golang:1.25.12
 LINT_IMAGE ?= golangci/golangci-lint:$(GOLANGCI_LINT_VERSION)
 DOCKER_RUN = docker run --rm -v "$(PWD):/app" -w /app
+
+help: ## Show available targets
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+
+local-up: ## Start LocalStack container in background
+	@echo "=== Starting LocalStack ==="
+	@docker compose up -d
+
+local-down: ## Stop and remove LocalStack container
+	@echo "=== Stopping LocalStack ==="
+	@docker compose down
+
+local-db-init: ## Initialize DynamoDB tables in LocalStack
+	@echo "=== Initializing DynamoDB tables ==="
+	@bash scripts/setup-local-dynamodb.sh
+
+local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-initialize LocalStack DynamoDB
 
 lint:
 	@echo "=== Running Linter ==="

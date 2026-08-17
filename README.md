@@ -69,6 +69,8 @@ The service will start on port `8080` by default (`http://localhost:8080`).
 
 ### 2. Using Makefile Commands
 
+Run `make help` to list all available targets.
+
 The `Makefile` uses Docker to ensure consistent build and test environments.
 
 ```bash
@@ -81,6 +83,26 @@ make test
 # Build Linux binary (saved to dist/app)
 make build
 ```
+
+### 3. Local Development with LocalStack
+
+LocalStack provides a local AWS environment (DynamoDB, Events, S3) for development.
+
+```bash
+# Start LocalStack container in the background
+make local-up
+
+# Initialize DynamoDB tables (requires LocalStack to be running)
+make local-db-init
+
+# Stop and remove the LocalStack container
+make local-down
+
+# Tear down, restart, and re-initialize DynamoDB tables in one step
+make local-db-reset
+```
+
+Once LocalStack is running, the service connects to it via `AWS_ENDPOINT` configured in `config/dev/settings.cfg`.
 
 ---
 
