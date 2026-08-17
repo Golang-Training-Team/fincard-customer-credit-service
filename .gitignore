@@ -47,3 +47,10 @@ dist/
 .env.*.local
 config/dev.env
 config/prod.env
+
+# LocalStack local data & temporary certs
+.localstack/
+machine.json
+*.pem
+*.crt
+*.key
