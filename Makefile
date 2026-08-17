@@ -11,7 +11,7 @@ help: ## Show available targets
 
 local-up: ## Start LocalStack container in background
 	@echo "=== Starting LocalStack ==="
-	@docker compose up -d
+	@docker compose up -d --wait
 
 local-down: ## Stop and remove LocalStack container
 	@echo "=== Stopping LocalStack ==="
