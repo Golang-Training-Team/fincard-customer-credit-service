@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Added `scripts/setup-local-tables.sh` idempotent bash script for initializing LocalStack DynamoDB table (`fincard-dev-table`) with GSI1.
+- Added `scripts/setup-local-dynamodb.sh` idempotent bash script for initializing LocalStack DynamoDB table (`fincard-dev-table`) with GSI1.
 
 ## [0.2.0] - 2026-08-17
 
