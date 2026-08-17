@@ -16,7 +16,7 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 		env = "dev"
 	}
 
-	region := getEnv("AWS_REGION", cfg["aws_region"])
+	region := getEnv("AWS_REGION", cfg["AWS_REGION"])
 	if region == "" {
 		region = "ap-southeast-1"
 	}
@@ -24,7 +24,7 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 	return EnvConfig{
 		Env:              env,
 		AwsRegion:        region,
-		AwsLocalEndpoint: getEnv("AWS_LOCAL_ENDPOINT", cfg["aws_endpoint"]),
+		AwsLocalEndpoint: getEnv("AWS_LOCAL_ENDPOINT", cfg["AWS_ENDPOINT"]),
 	}
 }
 
