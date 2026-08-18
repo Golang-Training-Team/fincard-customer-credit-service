@@ -15,6 +15,10 @@ All notable changes to this project will be documented in this file.
 
 - Migrated HTTP routing from `net/http` ServeMux to Gin.
 
+### Changed
+
+- Migrated HTTP routing from `net/http` ServeMux to Gin.
+
 ### Added
 
 - Added Gin web framework.
