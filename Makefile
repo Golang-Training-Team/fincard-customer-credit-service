@@ -4,7 +4,12 @@ CONFIG ?= dev
 GOLANGCI_LINT_VERSION ?= latest
 GO_IMAGE ?= golang:1.25.12
 LINT_IMAGE ?= golangci/golangci-lint:$(GOLANGCI_LINT_VERSION)
-DOCKER_RUN = docker run --rm -v "$(PWD):/app" -w /app
+DOCKER_RUN = docker run --rm \
+	-v "$(PWD):/app" \
+	-v "$(HOME)/.ssh:/root/.ssh:ro" \
+	-v "$(HOME)/.gitconfig:/root/.gitconfig:ro" \
+	-e GOPRIVATE=github.com/Golang-Training-Team/* \
+	-w /app
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
