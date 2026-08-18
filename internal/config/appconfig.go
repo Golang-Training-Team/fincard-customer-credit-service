@@ -3,6 +3,7 @@ package config
 import (
 	"bufio"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 )
@@ -59,7 +60,7 @@ func LoadAppConfig(path string) (AppConfig, error) {
 
 // RawSettings returns the merged key-value pairs from the loaded config files.
 func (a AppConfig) RawSettings() map[string]string {
-	return a.rawSettings
+	return maps.Clone(a.rawSettings)
 }
 
 func readConfigFile(path string) (map[string]string, error) {

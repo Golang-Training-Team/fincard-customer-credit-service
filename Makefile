@@ -19,7 +19,7 @@ local-down: ## Stop and remove LocalStack container
 
 local-db-init: ## Initialize DynamoDB tables in LocalStack
 	@echo "=== Initializing DynamoDB tables ==="
-	@bash scripts/setup-local-dynamodb.sh
+	@bash -c '$(load_env); bash scripts/setup-local-dynamodb.sh'
 
 local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-initialize LocalStack DynamoDB
 

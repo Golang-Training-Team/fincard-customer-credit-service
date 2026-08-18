@@ -1,18 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 
-# Default variables with fallback support
-ENDPOINT="${ENDPOINT_URL:-http://localhost:4566}"
-TABLE_NAME="${TABLE_NAME:-fincard-dev-table}"
-AWS_REGION="${AWS_DEFAULT_REGION:-ap-southeast-1}"
+# Variables with repo-aligned naming and backward-compatibility fallbacks
+ENDPOINT="${AWS_ENDPOINT:-${AWS_LOCAL_ENDPOINT:-${ENDPOINT_URL:-http://localhost:4566}}}"
+TABLE_NAME="${DYNAMODB_TABLE:-${TABLE_NAME:-fincard-dev-table}}"
+REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-ap-southeast-1}}"
 
 # Check if table already exists
-if aws dynamodb describe-table --table-name "$TABLE_NAME" --endpoint-url "$ENDPOINT" > /dev/null 2>&1; then
+if aws dynamodb describe-table \
+  --table-name "$TABLE_NAME" \
+  --endpoint-url "$ENDPOINT" \
+  --region "$REGION" > /dev/null 2>&1; then
   echo "Table '$TABLE_NAME' already exists. Skipping creation."
   exit 0
 fi
 
-echo "Creating table '$TABLE_NAME' on LocalStack ($ENDPOINT)..."
+echo "Creating table '$TABLE_NAME' on LocalStack ($ENDPOINT) in region '$REGION'..."
 aws dynamodb create-table \
   --table-name "$TABLE_NAME" \
   --attribute-definitions \
@@ -34,6 +37,7 @@ aws dynamodb create-table \
     }
   ]' \
   --billing-mode PAY_PER_REQUEST \
-  --endpoint-url "$ENDPOINT"
+  --endpoint-url "$ENDPOINT" \
+  --region "$REGION"
 
 echo "Table '$TABLE_NAME' created successfully."

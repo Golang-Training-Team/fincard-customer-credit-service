@@ -29,7 +29,7 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 }
 
 func getEnv(key, defaultValue string) string {
-	if value, exists := os.LookupEnv(key); exists {
+	if value := os.Getenv(key); value != "" {
 		return value
 	}
 	return defaultValue
