@@ -1,3 +1,6 @@
+env:
+  GOPRIVATE: "github.com/Golang-Training-Team/*"
+
 steps:
   - group: ":white_check_mark: Verify"
     key: "verify"
@@ -7,7 +10,11 @@ steps:
         branches: "main feature/*"
         agents: &default_agents
           queue: "kasperdinh-server"
-        command: "make lint"
+        secrets:
+          - "GITHUB_PKG_TOKEN"
+        command:
+          - git ls-remote https://github.com/Golang-Training-Team/pkg.git
+          - "make lint"
 
       - label: ":test_tube: Test"
         key: "test"
