@@ -6,7 +6,14 @@ import (
 	"github.com/google/uuid"
 )
 
-func Correlation() gin.HandlerFunc {
+type contextKey string
+
+const (
+	correlationIDKey contextKey = "correlation_id"
+	requestSourceKey contextKey = "request_source"
+)
+
+func Tracing() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		correlationIDHeader := logger.CorrelationIDHeader
 
