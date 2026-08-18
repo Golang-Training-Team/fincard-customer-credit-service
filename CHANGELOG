@@ -4,10 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [0.5.0] - 2026-08-18
 
+### Changed
+
+- Migrated HTTP routing from `net/http` ServeMux to Gin.
+
 ### Added
 
 - Added Gin web framework.
-- Added correlation ID middleware for request tracing.
+- Added correlation ID and request source middleware for request tracing.
 
 ## [0.4.0] - 2026-08-17
 

@@ -10,43 +10,35 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestTracing(t *testing.T) {
+func TestTracingCorrelation(t *testing.T) {
 	// Set Gin to test mode to avoid verbose logs during test execution
 	gin.SetMode(gin.TestMode)
 
 	t.Run("extracts headers and propagates them correctly", func(t *testing.T) {
 		const (
 			customCorrelationID = "772d6ea8-9bf9-4e9c-afd8-0724414b530b"
-			customRequestSource = "test-service-client"
 		)
 
 		router := gin.New()
-		router.Use(Tracing())
+		router.Use(Correlation())
 
 		var ginCorrelationID string
-		var ginRequestSource string
 		var goCorrelationID string
-		var goRequestSource string
 
 		router.GET("/test", func(c *gin.Context) {
 			// Extract from Gin context
 			if val, ok := c.Get(string(correlationIDKey)); ok {
 				ginCorrelationID = val.(string)
 			}
-			if val, ok := c.Get(string(requestSourceKey)); ok {
-				ginRequestSource = val.(string)
-			}
 
 			// Extract from Go context
 			goCorrelationID = GetCorrelationID(c.Request.Context())
-			goRequestSource = GetRequestSource(c.Request.Context())
 
 			c.Status(http.StatusOK)
 		})
 
 		req := httptest.NewRequest(http.MethodGet, "/test", nil)
 		req.Header.Set(CorrelationIDHeader, customCorrelationID)
-		req.Header.Set(RequestSourceHeader, customRequestSource)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -65,22 +57,16 @@ func TestTracing(t *testing.T) {
 		if ginCorrelationID != customCorrelationID {
 			t.Errorf("expected correlation ID in Gin context to be %q, got %q", customCorrelationID, ginCorrelationID)
 		}
-		if ginRequestSource != customRequestSource {
-			t.Errorf("expected request source in Gin context to be %q, got %q", customRequestSource, ginRequestSource)
-		}
 
 		// Verify Go context values
 		if goCorrelationID != customCorrelationID {
 			t.Errorf("expected correlation ID in Go context to be %q, got %q", customCorrelationID, goCorrelationID)
 		}
-		if goRequestSource != customRequestSource {
-			t.Errorf("expected request source in Go context to be %q, got %q", customRequestSource, goRequestSource)
-		}
 	})
 
 	t.Run("generates UUID when correlation ID is missing", func(t *testing.T) {
 		router := gin.New()
-		router.Use(Tracing())
+		router.Use(Correlation())
 
 		var ginCorrelationID string
 		var goCorrelationID string
@@ -118,38 +104,6 @@ func TestTracing(t *testing.T) {
 		// Verify Go context has the generated UUID
 		if goCorrelationID != echoedCorrelationID {
 			t.Errorf("expected Go context correlation ID %q to match response header %q", goCorrelationID, echoedCorrelationID)
-		}
-	})
-
-	t.Run("uses fallback value when request source is missing", func(t *testing.T) {
-		router := gin.New()
-		router.Use(Tracing())
-
-		var ginRequestSource string
-		var goRequestSource string
-
-		router.GET("/test", func(c *gin.Context) {
-			if val, ok := c.Get(string(requestSourceKey)); ok {
-				ginRequestSource = val.(string)
-			}
-			goRequestSource = GetRequestSource(c.Request.Context())
-			c.Status(http.StatusOK)
-		})
-
-		req := httptest.NewRequest(http.MethodGet, "/test", nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
-
-		if w.Code != http.StatusOK {
-			t.Errorf("expected status code 200, got %d", w.Code)
-		}
-
-		// Verify fallback is RequestSourceUnknown ("unknown")
-		if ginRequestSource != RequestSourceUnknown {
-			t.Errorf("expected Gin context request source to be fallback %q, got %q", RequestSourceUnknown, ginRequestSource)
-		}
-		if goRequestSource != RequestSourceUnknown {
-			t.Errorf("expected Go context request source to be fallback %q, got %q", RequestSourceUnknown, goRequestSource)
 		}
 	})
 }

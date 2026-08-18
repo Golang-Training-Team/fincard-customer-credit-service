@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// TODO: Replace the hardcoded configuration with the common package when available.
 const (
 	CorrelationIDHeader  = "X-Correlation-ID"
 	RequestSourceHeader  = "X-Request-Source"
@@ -20,7 +21,7 @@ const (
 	requestSourceKey contextKey = "request_source"
 )
 
-func Tracing() gin.HandlerFunc {
+func Correlation() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		correlationID := c.GetHeader(CorrelationIDHeader)
 		if correlationID == "" {
@@ -31,22 +32,16 @@ func Tracing() gin.HandlerFunc {
 		c.Set(string(correlationIDKey), correlationID)
 		c.Header(CorrelationIDHeader, correlationID)
 
-		requestSource := c.GetHeader(RequestSourceHeader)
-		if requestSource == "" {
-			requestSource = RequestSourceUnknown
-		}
-
-		c.Set(string(requestSourceKey), requestSource)
-
 		// Store in Go context for outbound HTTP requests.
+		// TODO: Replace code with the common package when available.
 		ctx := context.WithValue(c.Request.Context(), correlationIDKey, correlationID)
-		ctx = context.WithValue(ctx, requestSourceKey, requestSource)
 		c.Request = c.Request.WithContext(ctx)
 
 		c.Next()
 	}
 }
 
+// TODO: Replace the hardcoded funcs with the common package when available.
 func GetContextValue[T any](ctx context.Context, key contextKey) T {
 	value, _ := ctx.Value(key).(T)
 	return value
