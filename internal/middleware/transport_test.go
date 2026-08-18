@@ -7,22 +7,22 @@ import (
 	"testing"
 )
 
-type mockRoundTripper struct {
+type mockRoundTripperFunc struct {
 	roundTripFunc func(req *http.Request) (*http.Response, error)
 }
 
-func (m *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+func (m *mockRoundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return m.roundTripFunc(req)
 }
 
-func TestTracingTransport(t *testing.T) {
+func TestTransport(t *testing.T) {
 	t.Run("propagates service name and correlation ID from context", func(t *testing.T) {
 		const serviceName = "my-test-service"
 		const correlationID = "test-correlation-id-123"
 
 		var capturedHeader http.Header
 
-		mockBase := &mockRoundTripper{
+		mockBase := &mockRoundTripperFunc{
 			roundTripFunc: func(req *http.Request) (*http.Response, error) {
 				capturedHeader = req.Header
 				return &http.Response{
@@ -71,7 +71,7 @@ func TestTracingTransport(t *testing.T) {
 
 		var capturedHeader http.Header
 
-		mockBase := &mockRoundTripper{
+		mockBase := &mockRoundTripperFunc{
 			roundTripFunc: func(req *http.Request) (*http.Response, error) {
 				capturedHeader = req.Header
 				return &http.Response{
@@ -116,7 +116,7 @@ func TestTracingTransport(t *testing.T) {
 		}()
 
 		var called bool
-		mockDefault := &mockRoundTripper{
+		mockDefault := &mockRoundTripperFunc{
 			roundTripFunc: func(req *http.Request) (*http.Response, error) {
 				called = true
 				return &http.Response{
@@ -154,7 +154,7 @@ func TestTracingTransport(t *testing.T) {
 
 	t.Run("returns error from base transport", func(t *testing.T) {
 		expectedErr := errors.New("network error")
-		mockBase := &mockRoundTripper{
+		mockBase := &mockRoundTripperFunc{
 			roundTripFunc: func(req *http.Request) (*http.Response, error) {
 				return nil, expectedErr
 			},

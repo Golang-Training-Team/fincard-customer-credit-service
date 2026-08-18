@@ -15,10 +15,9 @@ func (t *TracingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	ctx := req.Context()
 	req = req.Clone(ctx)
 
-	// Current service becomes the caller of the downstream service.
 	req.Header.Set(RequestSourceHeader, t.ServiceName)
 
-	// Propagate correlation ID from the active context.
+	// TODO: Replace code with the common package when available.
 	correlationID := GetCorrelationID(ctx)
 	if correlationID != "" {
 		req.Header.Set(CorrelationIDHeader, correlationID)
