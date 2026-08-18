@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-08-17
+
+### Added
+
+- Added Makefile targets for local development: `local-up`, `local-down`, `local-db-init`, `local-db-reset`.
+- Added `help` target for self-documenting Makefile usage.
+- Documented local development workflow in `README.md`.
+
 ## [0.3.0] - 2026-08-17
 
 ### Added
