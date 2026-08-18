@@ -20,7 +20,7 @@ const (
 	requestSourceKey contextKey = "request_source"
 )
 
-func Correlation() gin.HandlerFunc {
+func Tracing() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		correlationID := c.GetHeader(CorrelationIDHeader)
 		if correlationID == "" {
