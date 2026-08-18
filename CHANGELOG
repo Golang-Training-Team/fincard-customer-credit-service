@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Added correlation ID middleware for request tracing.
 - Added outbound middleware for request tracing.
 - Added http client configuration for tracing transport
+  <<<<<<< HEAD
 
 ## [0.3.0] - 2026-08-17
 
