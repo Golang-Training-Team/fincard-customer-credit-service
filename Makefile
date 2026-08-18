@@ -70,11 +70,13 @@ build-image:
 		echo "=== Optimizing Docker Build: pulling previous image as cache source ==="; \
 		docker pull "$${IMAGE_URL}" || true; \
 		echo "=== Building Docker Image with cache support ==="; \
-		DOCKER_BUILDKIT=1 docker build \
-			--ssh default \
-			--cache-from "$${IMAGE_URL}" -t "$${IMAGE_URL}" . || { \
+		docker build \
+			--cache-from "$${IMAGE_URL}" \
+			-t "$${IMAGE_URL}" . || { \
 			echo "=== Cache build failed; retrying without cache ==="; \
-			DOCKER_BUILDKIT=1 docker build --ssh default --no-cache -t "$${IMAGE_URL}" .; \
+			docker build \
+				--no-cache \
+				-t "$${IMAGE_URL}" .; \
 		}'
 
 push-image:

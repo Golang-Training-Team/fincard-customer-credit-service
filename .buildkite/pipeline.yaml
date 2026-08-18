@@ -42,7 +42,9 @@ steps:
         key: "dev-build-image"
         branches: "feature/*"
         agents: *default_agents
-        command: "make build-image CONFIG=dev"
+        command:
+          - "buildkite-agent artifact download 'dist/*' ."
+          - "make build-image CONFIG=dev"
 
       - wait
 
