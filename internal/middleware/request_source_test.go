@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,15 +22,15 @@ func TestRequestSource(t *testing.T) {
 		var goRequestSource string
 
 		router.GET("/test", func(c *gin.Context) {
-			if val, ok := c.Get(string(requestSourceKey)); ok {
+			if val, ok := c.Get(logger.RequestSourceAttr); ok {
 				ginRequestSource = val.(string)
 			}
-			goRequestSource = GetRequestSource(c.Request.Context())
+			goRequestSource, _ = logger.RequestSourceFromContext(c.Request.Context())
 			c.Status(http.StatusOK)
 		})
 
 		req := httptest.NewRequest(http.MethodGet, "/test", nil)
-		req.Header.Set(RequestSourceHeader, customRequestSource)
+		req.Header.Set(logger.RequestSourceHeader, customRequestSource)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -54,10 +55,10 @@ func TestRequestSource(t *testing.T) {
 		var goRequestSource string
 
 		router.GET("/test", func(c *gin.Context) {
-			if val, ok := c.Get(string(requestSourceKey)); ok {
+			if val, ok := c.Get(logger.RequestSourceAttr); ok {
 				ginRequestSource = val.(string)
 			}
-			goRequestSource = GetRequestSource(c.Request.Context())
+			goRequestSource, _ = logger.RequestSourceFromContext(c.Request.Context())
 			c.Status(http.StatusOK)
 		})
 
@@ -69,11 +70,11 @@ func TestRequestSource(t *testing.T) {
 			t.Errorf("expected status code 200, got %d", w.Code)
 		}
 
-		if ginRequestSource != RequestSourceUnknown {
-			t.Errorf("expected Gin context request source to be fallback %q, got %q", RequestSourceUnknown, ginRequestSource)
+		if ginRequestSource != logger.RequestSourceUnknown {
+			t.Errorf("expected Gin context request source to be fallback %q, got %q", logger.RequestSourceUnknown, ginRequestSource)
 		}
-		if goRequestSource != RequestSourceUnknown {
-			t.Errorf("expected Go context request source to be fallback %q, got %q", RequestSourceUnknown, goRequestSource)
+		if goRequestSource != logger.RequestSourceUnknown {
+			t.Errorf("expected Go context request source to be fallback %q, got %q", logger.RequestSourceUnknown, goRequestSource)
 		}
 	})
 }

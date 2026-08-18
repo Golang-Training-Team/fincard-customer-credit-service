@@ -1,22 +1,20 @@
 package middleware
 
 import (
-	"context"
-
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/gin-gonic/gin"
 )
 
-// TODO: Replace the hardcoded configuration with the common package when available.
 func RequestSource() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		requestSource := c.GetHeader(RequestSourceHeader)
-		if requestSource == "" {
-			requestSource = RequestSourceUnknown
-		}
-		c.Set(string(requestSourceKey), requestSource)
 
-		// TODO: Replace code with the common package when available.
-		ctx := context.WithValue(c.Request.Context(), requestSourceKey, requestSource)
+		requestSource := c.GetHeader(logger.RequestSourceHeader)
+		if requestSource == "" {
+			requestSource = logger.RequestSourceUnknown
+		}
+		c.Set(string(logger.RequestSourceAttr), requestSource)
+
+		ctx := logger.WithRequestSource(c.Request.Context(), requestSource)
 		c.Request = c.Request.WithContext(ctx)
 
 		c.Next()

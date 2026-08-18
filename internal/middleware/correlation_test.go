@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -27,18 +28,18 @@ func TestTracingCorrelation(t *testing.T) {
 
 		router.GET("/test", func(c *gin.Context) {
 			// Extract from Gin context
-			if val, ok := c.Get(string(correlationIDKey)); ok {
+			if val, ok := c.Get(logger.CorrelationIDAttr); ok {
 				ginCorrelationID = val.(string)
 			}
 
 			// Extract from Go context
-			goCorrelationID = GetCorrelationID(c.Request.Context())
+			goCorrelationID, _ = logger.CorrelationIDFromContext(c.Request.Context())
 
 			c.Status(http.StatusOK)
 		})
 
 		req := httptest.NewRequest(http.MethodGet, "/test", nil)
-		req.Header.Set(CorrelationIDHeader, customCorrelationID)
+		req.Header.Set(logger.CorrelationIDHeader, customCorrelationID)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -48,9 +49,9 @@ func TestTracingCorrelation(t *testing.T) {
 		}
 
 		// Verify header is echoed in the response
-		echoedCorrelationID := w.Header().Get(CorrelationIDHeader)
+		echoedCorrelationID := w.Header().Get(logger.CorrelationIDHeader)
 		if echoedCorrelationID != customCorrelationID {
-			t.Errorf("expected echoed response header %q to be %q, got %q", CorrelationIDHeader, customCorrelationID, echoedCorrelationID)
+			t.Errorf("expected echoed response header %q to be %q, got %q", logger.CorrelationIDHeader, customCorrelationID, echoedCorrelationID)
 		}
 
 		// Verify Gin context values
@@ -72,10 +73,10 @@ func TestTracingCorrelation(t *testing.T) {
 		var goCorrelationID string
 
 		router.GET("/test", func(c *gin.Context) {
-			if val, ok := c.Get(string(correlationIDKey)); ok {
+			if val, ok := c.Get(logger.CorrelationIDAttr); ok {
 				ginCorrelationID = val.(string)
 			}
-			goCorrelationID = GetCorrelationID(c.Request.Context())
+			goCorrelationID, _ = logger.CorrelationIDFromContext(c.Request.Context())
 			c.Status(http.StatusOK)
 		})
 
@@ -88,7 +89,7 @@ func TestTracingCorrelation(t *testing.T) {
 		}
 
 		// Verify header is echoed in the response and is a valid UUID
-		echoedCorrelationID := w.Header().Get(CorrelationIDHeader)
+		echoedCorrelationID := w.Header().Get(logger.CorrelationIDHeader)
 		if echoedCorrelationID == "" {
 			t.Errorf("expected correlation ID header in response to not be empty")
 		}
@@ -108,44 +109,26 @@ func TestTracingCorrelation(t *testing.T) {
 	})
 }
 
-func TestGetContextValue(t *testing.T) {
-	t.Run("returns zero value for missing key or type mismatch", func(t *testing.T) {
-		ctx := context.Background()
-
-		// Test key not present
-		if val := GetContextValue[string](ctx, correlationIDKey); val != "" {
-			t.Errorf("expected empty string for missing key, got %q", val)
-		}
-
-		// Test nil context
-		// Wait, context.Background() is not nil, but what if we pass a ctx with a wrong type?
-		wrongTypeCtx := context.WithValue(ctx, correlationIDKey, 12345) // int instead of string
-		if val := GetContextValue[string](wrongTypeCtx, correlationIDKey); val != "" {
-			t.Errorf("expected empty string due to type mismatch, got %q", val)
-		}
-	})
-}
-
 func TestGetCorrelationIDAndRequestSource(t *testing.T) {
 	t.Run("retrieves values from context", func(t *testing.T) {
 		ctx := context.Background()
 
 		// Missing values
-		if val := GetCorrelationID(ctx); val != "" {
+		if val, _ := logger.CorrelationIDFromContext(ctx); val != "" {
 			t.Errorf("expected empty correlation ID, got %q", val)
 		}
-		if val := GetRequestSource(ctx); val != "" {
+		if val, _ := logger.RequestSourceFromContext(ctx); val != "" {
 			t.Errorf("expected empty request source, got %q", val)
 		}
 
 		// Set values
-		ctx = context.WithValue(ctx, correlationIDKey, "test-id")
-		ctx = context.WithValue(ctx, requestSourceKey, "test-src")
+		ctx = logger.WithCorrelationID(ctx, "test-id")
+		ctx = logger.WithRequestSource(ctx, "test-src")
 
-		if val := GetCorrelationID(ctx); val != "test-id" {
+		if val, _ := logger.CorrelationIDFromContext(ctx); val != "test-id" {
 			t.Errorf("expected correlation ID 'test-id', got %q", val)
 		}
-		if val := GetRequestSource(ctx); val != "test-src" {
+		if val, _ := logger.RequestSourceFromContext(ctx); val != "test-src" {
 			t.Errorf("expected request source 'test-src', got %q", val)
 		}
 	})
