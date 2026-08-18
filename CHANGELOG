@@ -19,6 +19,8 @@ All notable changes to this project will be documented in this file.
 
 - Added Gin web framework.
 - Added correlation ID and request source middleware for request tracing.
+- Added outbound HTTP transport middleware for request tracing.
+- Configured the HTTP client to use the tracing transport.
 
 ## [0.4.0] - 2026-08-17
 
