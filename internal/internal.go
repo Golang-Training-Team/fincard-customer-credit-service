@@ -10,7 +10,7 @@ import (
 func NewRouter() http.Handler {
 	r := gin.New()
 
-	r.Use(middleware.Correlation(), middleware.RequestSource())
+	r.Use(middleware.Correlation(), middleware.RequestSource(), middleware.RequestLogger())
 
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
