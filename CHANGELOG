@@ -11,6 +11,10 @@ All notable changes to this project will be documented in this file.
 - Updated Makefile Docker image build workflow to package the pre-built application binary.
 - Migrated HTTP routing from `net/http` ServeMux to Gin.
 
+### Changed
+
+- Migrated HTTP routing from `net/http` ServeMux to Gin.
+
 ### Added
 
 - Added Gin web framework.
