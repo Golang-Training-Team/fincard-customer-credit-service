@@ -2,7 +2,7 @@ FROM golang:1.25.12 AS build
 
 WORKDIR /app
 
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY main.go ./
 COPY internal ./internal
 
