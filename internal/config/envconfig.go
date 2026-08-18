@@ -10,16 +10,26 @@ type EnvConfig struct {
 	AwsLocalEndpoint string
 }
 
-func LoadEnvConfig() EnvConfig {
+func LoadEnvConfig(cfg map[string]string) EnvConfig {
+	env := getEnv("ENV", cfg["CONFIG"])
+	if env == "" {
+		env = "dev"
+	}
+
+	region := getEnv("AWS_REGION", cfg["AWS_REGION"])
+	if region == "" {
+		region = "ap-southeast-1"
+	}
+
 	return EnvConfig{
-		Env:              getEnv("ENV", "dev"),
-		AwsRegion:        getEnv("AWS_REGION", "ap-southeast-1"),
-		AwsLocalEndpoint: getEnv("AWS_LOCAL_ENDPOINT", ""),
+		Env:              env,
+		AwsRegion:        region,
+		AwsLocalEndpoint: getEnv("AWS_LOCAL_ENDPOINT", cfg["AWS_ENDPOINT"]),
 	}
 }
 
 func getEnv(key, defaultValue string) string {
-	if value, exists := os.LookupEnv(key); exists {
+	if value := os.Getenv(key); value != "" {
 		return value
 	}
 	return defaultValue
