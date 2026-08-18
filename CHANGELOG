@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Updated Docker build workflow to build the Go application before creating the Docker image.
+- Updated Buildkite pipeline to pass the built application as an artifact between pipeline steps.
+- Updated Makefile Docker image build workflow to package the pre-built application binary.
 - Migrated HTTP routing from `net/http` ServeMux to Gin.
 
 ### Added
