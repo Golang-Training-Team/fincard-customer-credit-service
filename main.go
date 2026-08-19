@@ -88,6 +88,7 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
+		cancel()
 		slog.Error("server forced to shutdown", "error", err)
 		os.Exit(1)
 	}
