@@ -13,7 +13,7 @@ import (
 func NewRouter(health *handler.HealthHandler) http.Handler {
 	r := gin.New()
 
-	r.Use(middleware.Correlation(), middleware.RequestSource(), middleware.StructuredLogger())
+	r.Use(middleware.Correlation(), middleware.RequestSource(), middleware.RequestLogger())
 
 	r.GET("/health", health.Liveness)
 	r.GET("/ready", health.Readiness)

@@ -3,18 +3,15 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
-	"os/signal"
-	"syscall"
-	"time"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/platform/dynamodb"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
 func main() {
@@ -43,56 +40,22 @@ func run() error {
 	}
 	envConfig := config.LoadEnvConfig(appConfig.RawSettings())
 
-	// Fail-fast in dev when AWS endpoint is unresolved.
-	if envConfig.Env == "dev" && envConfig.AwsEndpoint == "" {
-		slog.Error("AWS_ENDPOINT is required in dev mode (LocalStack)")
-		return fmt.Errorf("AWS_ENDPOINT is required in dev mode")
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	dbClient, err := dynamodb.NewClient(ctx, envConfig)
+	commonLogger, err := logger.New(logger.Config{
+		Level:  slog.LevelDebug,
+		Output: os.Stdout,
+	})
 	if err != nil {
-		slog.Error("failed to create DynamoDB client", "error", err)
-		return err
+		log.Fatal(err)
 	}
 
-	healthHandler := handler.NewHealthHandler(dbClient)
+	logger.SetDefault(commonLogger)
+
 	httpClient := httpclient.NewHTTPClient(appConfig.AppName)
 	_ = httpClient
 
-	srv := &http.Server{
-		Addr:              appConfig.AppAddr,
-		Handler:           internal.NewRouter(healthHandler),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
+	logger.InfoContext(context.Background(), "starting %s on %s in %s environment", appConfig.AppName, appConfig.AppAddr, envConfig.Env)
+
+	if err := http.ListenAndServe(appConfig.AppAddr, internal.NewRouter()); err != nil {
+		logger.ErrorContext(context.Background(), "failed to start server: %v", err)
 	}
-
-	// Graceful shutdown on SIGINT / SIGTERM.
-	go func() {
-		sigCh := make(chan os.Signal, 1)
-		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		<-sigCh
-		slog.Info("shutting down gracefully")
-
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer shutdownCancel()
-
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			slog.Error("server shutdown error", "error", err)
-		}
-	}()
-
-	slog.Info("starting server", "app", appConfig.AppName, "addr", appConfig.AppAddr, "env", envConfig.Env)
-
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		slog.Error("server error", "error", err)
-		return err
-	}
-
-	slog.Info("server exited cleanly")
-	return nil
 }
