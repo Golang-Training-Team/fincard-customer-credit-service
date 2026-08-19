@@ -9,15 +9,13 @@ import (
 
 // These constants can move to common pkg in the future
 const (
-	correlationIDAttr = logger.CorrelationIDAttr
-	requestSourceAttr = logger.RequestSourceAttr
-	requestMethodAttr = "request_method"
-	requestPathAttr   = "request_path"
-	statusAttr        = "status"
-	durationAttr      = "duration_ms"
-	clientIPAttr      = "client_ip"
-	userAgentAttr     = "user_agent"
-	errorAttr         = "error"
+	MethodAttr    = "method"
+	PathAttr      = "path"
+	statusAttr    = "status"
+	durationAttr  = "duration_ms"
+	clientIPAttr  = "client_ip"
+	userAgentAttr = "user_agent"
+	errorAttr     = "error"
 )
 
 func RequestLogger() gin.HandlerFunc {
@@ -29,18 +27,17 @@ func RequestLogger() gin.HandlerFunc {
 		duration := time.Since(startTime)
 		ctx := c.Request.Context()
 
-		correlationID, _ := logger.CorrelationIDFromContext(ctx)
-		requestSource, _ := logger.RequestSourceFromContext(ctx)
-
 		args := []any{
-			correlationIDAttr, correlationID,
-			requestSourceAttr, requestSource,
-			requestMethodAttr, c.Request.Method,
-			requestPathAttr, c.Request.URL.Path,
+
+			MethodAttr, c.Request.Method,
+			PathAttr, c.Request.URL.Path,
 			statusAttr, c.Writer.Status(),
 			durationAttr, duration.Milliseconds(),
 			clientIPAttr, c.ClientIP(),
 			userAgentAttr, c.Request.UserAgent(),
+		}
+		if len(c.Errors) > 0 {
+			args = append(args, errorAttr, c.Errors.String())
 		}
 		logger.InfoContext(ctx, "HTTP Request", args...)
 	}

@@ -16,14 +16,15 @@ func TestRequestLogger(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	t.Run("logs HTTP request details successfully", func(t *testing.T) {
-		// Set up a buffer to capture log output
 		var buf bytes.Buffer
-		h := slog.NewJSONHandler(&buf, &slog.HandlerOptions{
-			Level: slog.LevelDebug,
+		testLogger, err := logger.New(logger.Config{
+			Level:  slog.LevelDebug,
+			Output: &buf,
 		})
-		testLogger := slog.New(h)
+		if err != nil {
+			t.Fatalf("failed to create test logger: %v", err)
+		}
 
-		// Save original logger and set default logger to our test logger
 		origLogger := logger.Default()
 		logger.SetDefault(testLogger)
 		defer logger.SetDefault(origLogger)
@@ -78,12 +79,12 @@ func TestRequestLogger(t *testing.T) {
 			t.Errorf("expected request_source %q, got %v", requestSource, logData[logger.RequestSourceAttr])
 		}
 
-		if val, ok := logData["request_method"].(string); !ok || val != http.MethodGet {
-			t.Errorf("expected request_method %q, got %v", http.MethodGet, logData["request_method"])
+		if val, ok := logData["method"].(string); !ok || val != "GET" {
+			t.Errorf("expected method 'GET', got %v", logData["method"])
 		}
 
-		if val, ok := logData["request_path"].(string); !ok || val != "/test-path" {
-			t.Errorf("expected request_path '/test-path', got %v", logData["request_path"])
+		if val, ok := logData["path"].(string); !ok || val != "/test-path" {
+			t.Errorf("expected path '/test-path', got %v", logData["path"])
 		}
 
 		if val, ok := logData["status"].(float64); !ok || int(val) != http.StatusOK {
@@ -104,12 +105,14 @@ func TestRequestLogger(t *testing.T) {
 	})
 
 	t.Run("logs empty attributes if context is missing tracking data", func(t *testing.T) {
-		// Set up a buffer to capture log output
 		var buf bytes.Buffer
-		h := slog.NewJSONHandler(&buf, &slog.HandlerOptions{
-			Level: slog.LevelDebug,
+		testLogger, err := logger.New(logger.Config{
+			Level:  slog.LevelDebug,
+			Output: &buf,
 		})
-		testLogger := slog.New(h)
+		if err != nil {
+			t.Fatalf("failed to create test logger: %v", err)
+		}
 
 		origLogger := logger.Default()
 		logger.SetDefault(testLogger)
@@ -140,17 +143,25 @@ func TestRequestLogger(t *testing.T) {
 			t.Errorf("expected msg 'HTTP Request', got %q", msg)
 		}
 
-		if val, ok := logData["request_method"].(string); !ok || val != http.MethodPost {
-			t.Errorf("expected request_method %q, got %v", http.MethodPost, logData["request_method"])
+		if val, ok := logData["method"].(string); !ok || val != http.MethodPost {
+			t.Errorf("expected method %q, got %v", http.MethodPost, logData["method"])
 		}
 
-		// correlation_id and request_source should be empty strings since they are not in the context
-		if val, ok := logData[logger.CorrelationIDAttr].(string); !ok || val != "" {
-			t.Errorf("expected empty correlationIDAttr, got %v", logData[logger.CorrelationIDAttr])
+		// correlation_id is not added when it is missing from the context.
+		if _, ok := logData[logger.CorrelationIDAttr]; ok {
+			t.Errorf(
+				"expected correlation_id to be absent, got %v",
+				logData[logger.CorrelationIDAttr],
+			)
 		}
 
-		if val, ok := logData[logger.RequestSourceAttr].(string); !ok || val != "" {
-			t.Errorf("expected empty requestSourceAttr, got %v", logData[logger.RequestSourceAttr])
+		// request_source defaults to "unknown".
+		if val, ok := logData[logger.RequestSourceAttr].(string); !ok || val != logger.RequestSourceUnknown {
+			t.Errorf(
+				"expected request_source %q, got %v",
+				logger.RequestSourceUnknown,
+				logData[logger.RequestSourceAttr],
+			)
 		}
 	})
 }
