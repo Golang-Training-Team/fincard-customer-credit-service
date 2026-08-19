@@ -54,3 +54,4 @@ machine.json
 *.pem
 *.crt
 *.key
+.claude/

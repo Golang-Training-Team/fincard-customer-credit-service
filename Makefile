@@ -88,6 +88,15 @@ push-image:
 		docker push "$${IMAGE_URL}"'
 
 deploy-infra:
+	@echo "=== Deploying CloudFormation Stack: DynamoDB ==="
+	@bash -c '$(load_env); \
+		aws cloudformation deploy \
+			--template-file cloudformation/dynamodb.yaml \
+			--stack-name "$${APP_NAME}-dynamodb-$(CONFIG)" \
+			--no-fail-on-empty-changeset \
+			--parameter-overrides \
+				AppName="$${APP_NAME}" \
+				EnvironmentName="$(CONFIG)"'
 	@echo "=== Deploying CloudFormation Stack: ECS Service ==="
 	@bash -c '$(load_env); \
 		aws cloudformation deploy \
@@ -102,7 +111,7 @@ deploy-infra:
 				AppConfigPath="config/$(CONFIG)/settings.cfg" \
 				VpcName="$${VPC_NAME}" \
 				PublicSubnet1="$${PUBLIC_SUBNET1}" \
-				PublicSubnet2="$${PUBLIC_SUBNET2}"'; \
-	echo "=== Deployment to $(CONFIG) completed successfully! ==="
+				PublicSubnet2="$${PUBLIC_SUBNET2}"'
+	@echo "=== Deployment to $(CONFIG) completed successfully! ==="
 
 deploy:  build-image push-image deploy-ecr deploy-infra

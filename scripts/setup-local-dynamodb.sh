@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Variables with repo-aligned naming and backward-compatibility fallbacks
 ENDPOINT="${AWS_ENDPOINT:-${AWS_LOCAL_ENDPOINT:-${ENDPOINT_URL:-http://localhost:4566}}}"
-TABLE_NAME="${DYNAMODB_TABLE:-${TABLE_NAME:-fincard-dev-table}}"
+TABLE_NAME="${DYNAMODB_TABLE:-${TABLE_NAME:-fincard-customer-applications-dev}}"
 REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-ap-southeast-1}}"
 
 # Check if table already exists

@@ -13,8 +13,11 @@ fincard-customer-credit-service/
 ├── .buildkite/
 │   └── pipeline.yaml          # Buildkite CI/CD pipeline definition
 ├── cloudformation/
+│   ├── dynamodb.yaml          # AWS CloudFormation stack for DynamoDB single-table schema
 │   ├── ecr.yaml               # AWS CloudFormation stack for ECR repository
 │   └── service.yaml           # AWS CloudFormation stack for ECS Fargate service & task definition
+├── scripts/
+│   └── setup-local-dynamodb.sh  # Idempotent LocalStack DynamoDB initialisation script
 ├── config/
 │   ├── dev/
 │   │   └── settings.cfg       # Development environment configuration
@@ -124,6 +127,103 @@ curl -X GET http://localhost:8080/healthz
 
 ---
 
+## DynamoDB — Customer Applications Table
+
+### Ownership
+
+The table `fincard-customer-applications-<env>` is **exclusively owned** by `fincard-customer-credit-service`. No cross-service table sharing.
+
+### Infrastructure
+
+| Property | Value |
+|---|---|
+| Design | Single-Table Design |
+| Billing | `PAY_PER_REQUEST` |
+| PITR | Enabled on AWS |
+| CloudFormation | `cloudformation/dynamodb.yaml` |
+| LocalStack script | `scripts/setup-local-dynamodb.sh` |
+
+#### Local commands
+
+```bash
+make local-db-init    # Create table in LocalStack (idempotent)
+make local-db-reset   # Tear down, restart LocalStack, and re-initialise
+```
+
+#### AWS deployment
+
+```bash
+make deploy-infra CONFIG=dev    # Deploys DynamoDB stack then ECS service stack for dev
+make deploy-infra CONFIG=prod   # Deploys DynamoDB stack then ECS service stack for prod
+```
+
+CloudFormation stack names:
+- `fincard-customer-credit-service-dynamodb-dev` → table `fincard-customer-applications-dev`
+- `fincard-customer-credit-service-dynamodb-prod` → table `fincard-customer-applications-prod`
+
+### Primary Key Schema
+
+| Entity | PK | SK |
+|---|---|---|
+| Customer Profile | `CUSTOMER#<customer_id>` | `PROFILE` |
+| Card Application | `CUSTOMER#<customer_id>` | `APPLICATION#<app_id>` |
+
+### GSI1 — Credit-Officer Queue
+
+| Property | Value |
+|---|---|
+| Index name | `GSI1` |
+| GSI1PK | `STATUS#<status>` |
+| GSI1SK | `CREATED_AT#<RFC3339_timestamp>` |
+| ProjectionType | `ALL` |
+| Sparse indexing | Customer Profile items omit GSI1PK/GSI1SK and are excluded from the index |
+
+### Item Attributes
+
+> These are DynamoDB item attributes stored on each item. They are **not** declared in CloudFormation `AttributeDefinitions` — DynamoDB is schemaless for non-key attributes. Only `PK`, `SK`, `GSI1PK`, and `GSI1SK` appear in `AttributeDefinitions` because they participate in index keys.
+
+#### Customer Profile
+
+| Attribute | Type |
+|---|---|
+| CustomerID | String |
+| FullName | String |
+| PhoneNumber | String |
+| NationalID | String |
+| DateOfBirth | String |
+| MonthlyIncome | Number |
+| CreatedAt | String (RFC3339) |
+| UpdatedAt | String (RFC3339) |
+
+#### Card Application
+
+| Attribute | Type |
+|---|---|
+| ApplicationID | String |
+| CustomerID | String |
+| Status | String |
+| CreditLimitRequested | Number |
+| CreditLimitApproved | Number |
+| BureauScore | Number |
+| RejectionReason | String |
+| OfficerID | String |
+| ReviewedAt | String (RFC3339) |
+| CreatedAt | String (RFC3339) |
+| UpdatedAt | String (RFC3339) |
+
+### Access Patterns
+
+| ID | Operation | Key condition |
+|---|---|---|
+| AP-01 | `GetItem` — fetch customer profile | PK = `CUSTOMER#<id>`, SK = `PROFILE` |
+| AP-02 | `PutItem` — create/update customer profile | PK = `CUSTOMER#<id>`, SK = `PROFILE` |
+| AP-03 | `GetItem` — fetch single card application | PK = `CUSTOMER#<id>`, SK = `APPLICATION#<app_id>` |
+| AP-04 | `Query` — list all applications for a customer | PK = `CUSTOMER#<id>`, `begins_with(SK, "APPLICATION#")` |
+| AP-05 | `Query GSI1` — credit-officer queue by status, chronological | GSI1PK = `STATUS#UNDER_REVIEW`, `ScanIndexForward = true` |
+| AP-06 | `UpdateItem` — approve/reject application with optimistic lock | PK = `CUSTOMER#<id>`, SK = `APPLICATION#<app_id>`, `ConditionExpression: Status = UNDER_REVIEW` |
+
+---
+
 ## CI/CD
 
 Continuous Integration and Continuous Deployment are configured using **Buildkite** (`.buildkite/pipeline.yaml`).
@@ -153,5 +253,6 @@ Continuous Integration and Continuous Deployment are configured using **Buildkit
 
 ### AWS Infrastructure (CloudFormation)
 
+- **DynamoDB Table** (`cloudformation/dynamodb.yaml`): Provisions the `fincard-customer-applications-<env>` single-table with GSI1, PAY_PER_REQUEST, and PITR.
 - **ECR Repository** (`cloudformation/ecr.yaml`): Provisions container image repository.
 - **ECS Service** (`cloudformation/service.yaml`): Provisions ECS Task Definition, Fargate Service, IAM roles, and CloudWatch Log Group.
