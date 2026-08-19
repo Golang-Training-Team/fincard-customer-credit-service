@@ -9,8 +9,8 @@ import (
 
 // These constants can move to common pkg in the future
 const (
-	MethodAttr    = "method"
-	PathAttr      = "path"
+	methodAttr    = "method"
+	pathAttr      = "path"
 	statusAttr    = "status"
 	durationAttr  = "duration_ms"
 	clientIPAttr  = "client_ip"
@@ -29,8 +29,8 @@ func RequestLogger() gin.HandlerFunc {
 
 		args := []any{
 
-			MethodAttr, c.Request.Method,
-			PathAttr, c.Request.URL.Path,
+			methodAttr, c.Request.Method,
+			pathAttr, c.Request.URL.Path,
 			statusAttr, c.Writer.Status(),
 			durationAttr, duration.Milliseconds(),
 			clientIPAttr, c.ClientIP(),
