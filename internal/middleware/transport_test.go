@@ -40,7 +40,7 @@ func TestTransport(t *testing.T) {
 		}
 
 		// Create a request with context containing correlation ID
-		ctx := context.WithValue(context.Background(), correlationIDKey, correlationID)
+		ctx := logger.WithCorrelationID(context.Background(), correlationID)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.com", nil)
 		if err != nil {
 			t.Fatalf("failed to create request: %v", err)
