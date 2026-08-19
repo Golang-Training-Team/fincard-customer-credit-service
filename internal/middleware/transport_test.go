@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+
+	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
 type mockRoundTripperFunc struct {
@@ -55,14 +57,14 @@ func TestTransport(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("expected status 200, got %d", resp.StatusCode)
 		}
-
+		resourceHeader := logger.RequestSourceHeader
 		// Assert headers were correctly set on downstream request
-		if got := capturedHeader.Get(RequestSourceHeader); got != serviceName {
-			t.Errorf("expected %s header to be %q, got %q", RequestSourceHeader, serviceName, got)
+		if got := capturedHeader.Get(resourceHeader); got != serviceName {
+			t.Errorf("expected %s header to be %q, got %q", resourceHeader, serviceName, got)
 		}
 
-		if got := capturedHeader.Get(CorrelationIDHeader); got != correlationID {
-			t.Errorf("expected %s header to be %q, got %q", CorrelationIDHeader, correlationID, got)
+		if got := capturedHeader.Get(logger.CorrelationIDHeader); got != correlationID {
+			t.Errorf("expected %s header to be %q, got %q", logger.CorrelationIDHeader, correlationID, got)
 		}
 	})
 
@@ -98,12 +100,12 @@ func TestTransport(t *testing.T) {
 		if resp.Body != nil {
 			defer resp.Body.Close()
 		}
-
-		if got := capturedHeader.Get(RequestSourceHeader); got != serviceName {
-			t.Errorf("expected %s header to be %q, got %q", RequestSourceHeader, serviceName, got)
+		resourceHeader := logger.RequestSourceHeader
+		if got := capturedHeader.Get(resourceHeader); got != serviceName {
+			t.Errorf("expected %s header to be %q, got %q", resourceHeader, serviceName, got)
 		}
 
-		if got := capturedHeader.Get(CorrelationIDHeader); got != "" {
+		if got := capturedHeader.Get(logger.CorrelationIDHeader); got != "" {
 			t.Errorf("expected correlation ID header to be empty, got %q", got)
 		}
 	})

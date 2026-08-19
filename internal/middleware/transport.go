@@ -1,6 +1,10 @@
 package middleware
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/Golang-Training-Team/pkg/common/logger"
+)
 
 type TracingTransport struct {
 	ServiceName string
@@ -15,12 +19,11 @@ func (t *TracingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	ctx := req.Context()
 	req = req.Clone(ctx)
 
-	req.Header.Set(RequestSourceHeader, t.ServiceName)
+	req.Header.Set(logger.RequestSourceHeader, t.ServiceName)
 
-	// TODO: Replace code with the common package when available.
-	correlationID := GetCorrelationID(ctx)
-	if correlationID != "" {
-		req.Header.Set(CorrelationIDHeader, correlationID)
+	correlationID, ok := logger.CorrelationIDFromContext(ctx)
+	if ok {
+		req.Header.Set(logger.CorrelationIDHeader, correlationID)
 	}
 
 	return base.RoundTrip(req)
