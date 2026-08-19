@@ -1,17 +1,20 @@
 package internal
 
 import (
-	"encoding/json"
 	"net/http"
+
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/middleware"
+	"github.com/gin-gonic/gin"
 )
 
 func NewRouter() http.Handler {
-	mux := http.NewServeMux()
+	r := gin.New()
 
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	r.Use(middleware.Correlation(), middleware.RequestSource())
+
+	r.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
-	return mux
+
+	return r
 }
