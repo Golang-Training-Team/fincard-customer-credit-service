@@ -86,9 +86,10 @@ func main() {
 	slog.Info("received shutdown signal, shutting down server...")
 
 	shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		cancel()
+	err = srv.Shutdown(shutdownCtx)
+	cancel()
+
+	if err != nil {
 		slog.Error("server forced to shutdown", "error", err)
 		os.Exit(1)
 	}
