@@ -3,6 +3,7 @@ module github.com/Golang-Training-Team/fincard-customer-credit-service
 go 1.25.0
 
 require (
+	github.com/Golang-Training-Team/pkg v0.0.0-20260818101859-198a43f9dbea
 	github.com/aws/aws-sdk-go-v2/config v1.32.37
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.36
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.63.3

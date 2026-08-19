@@ -20,7 +20,7 @@ func TestStructuredLogger(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(middleware.CorrelationID())
+	r.Use(middleware.Correlation())
 	r.Use(middleware.StructuredLogger())
 	r.GET("/ping", func(c *gin.Context) {
 		c.String(http.StatusOK, "pong")

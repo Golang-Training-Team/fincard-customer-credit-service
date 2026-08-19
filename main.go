@@ -1,14 +1,20 @@
 package main
 
 import (
+	"context"
 	"fmt"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/platform/dynamodb"
 )
 
 func main() {
@@ -31,13 +37,52 @@ func main() {
 	}
 	envConfig := config.LoadEnvConfig(appConfig.RawSettings())
 
+	// Fail-fast in dev when AWS endpoint is unresolved.
+	if envConfig.Env == "dev" && envConfig.AwsEndpoint == "" {
+		slog.Error("AWS_ENDPOINT is required in dev mode (LocalStack)")
+		os.Exit(1)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	dbClient, err := dynamodb.NewClient(ctx, envConfig)
+	if err != nil {
+		slog.Error("failed to create DynamoDB client", "error", err)
+		cancel()
+		os.Exit(1)
+	}
+
+	healthHandler := handler.NewHealthHandler(dbClient)
 	httpClient := httpclient.NewHTTPClient(appConfig.AppName)
 	_ = httpClient
 
-	log.Printf("starting %s on %s in %s environment", appConfig.AppName, appConfig.AppAddr, envConfig.Env)
+	srv := &http.Server{
+		Addr:    appConfig.AppAddr,
+		Handler: internal.NewRouter(healthHandler),
+	}
 
-	if err := http.ListenAndServe(appConfig.AppAddr, internal.NewRouter()); err != nil {
-		log.Fatal(err)
+	// Graceful shutdown on SIGINT / SIGTERM.
+	go func() {
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+		<-sigCh
+		slog.Info("shutting down gracefully")
+
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer shutdownCancel()
+
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			slog.Error("server shutdown error", "error", err)
+		}
+	}()
+
+	slog.Info("starting server", "app", appConfig.AppName, "addr", appConfig.AppAddr, "env", envConfig.Env)
+
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Error("server error", "error", err)
+		cancel()
+		os.Exit(1)
 	}
 
 	slog.Info("server exited cleanly")
