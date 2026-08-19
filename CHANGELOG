@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.2] - 2026-08-19
+
+### Changed
+
+- Wired DynamoDB client and health handler into Gin router from `main.go`.
+- Replaced `http.ListenAndServe` with `http.Server` to set `ReadHeaderTimeout: 5s` (slowloris protection).
+- Fixed missing `return` statements in `run()` startup path.
+
+### Removed
+
+- Removed obsolete `StructuredLogger` middleware (`logger.go`) superseded by `RequestLogger`.
+
 ## [0.5.1] - 2026-08-19
 
 ### Added

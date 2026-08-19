@@ -7,10 +7,13 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/platform/dynamodb"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
@@ -53,9 +56,29 @@ func run() error {
 	httpClient := httpclient.NewHTTPClient(appConfig.AppName)
 	_ = httpClient
 
+	// 3. Initialize DynamoDB client for readiness probe.
+	dbClient, err := dynamodb.NewClient(context.Background(), envConfig)
+	if err != nil {
+		slog.Error("failed to create DynamoDB client", "error", err)
+		return err
+	}
+
+	// 4. Build router with health handler.
+	healthHandler := handler.NewHealthHandler(dbClient)
+	router := internal.NewRouter(healthHandler)
+
+	// 5. Start HTTP server with slowloris protection.
+	srv := &http.Server{
+		Addr:              appConfig.AppAddr,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
 	logger.InfoContext(context.Background(), "starting %s on %s in %s environment", appConfig.AppName, appConfig.AppAddr, envConfig.Env)
 
-	if err := http.ListenAndServe(appConfig.AppAddr, internal.NewRouter()); err != nil {
+	if err := srv.ListenAndServe(); err != nil {
 		logger.ErrorContext(context.Background(), "failed to start server: %v", err)
+		return err
 	}
+	return nil
 }
