@@ -18,6 +18,12 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	// 1. Detect environment (default: dev).
 	env := os.Getenv("ENV")
 	if env == "" {
@@ -33,14 +39,14 @@ func main() {
 	appConfig, err := config.LoadAppConfig(configPath)
 	if err != nil {
 		slog.Error("failed to load app config", "error", err, "path", configPath)
-		os.Exit(1)
+		return err
 	}
 	envConfig := config.LoadEnvConfig(appConfig.RawSettings())
 
 	// Fail-fast in dev when AWS endpoint is unresolved.
 	if envConfig.Env == "dev" && envConfig.AwsEndpoint == "" {
 		slog.Error("AWS_ENDPOINT is required in dev mode (LocalStack)")
-		os.Exit(1)
+		return fmt.Errorf("AWS_ENDPOINT is required in dev mode")
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -49,8 +55,7 @@ func main() {
 	dbClient, err := dynamodb.NewClient(ctx, envConfig)
 	if err != nil {
 		slog.Error("failed to create DynamoDB client", "error", err)
-		cancel()
-		os.Exit(1)
+		return err
 	}
 
 	healthHandler := handler.NewHealthHandler(dbClient)
@@ -58,8 +63,12 @@ func main() {
 	_ = httpClient
 
 	srv := &http.Server{
-		Addr:    appConfig.AppAddr,
-		Handler: internal.NewRouter(healthHandler),
+		Addr:              appConfig.AppAddr,
+		Handler:           internal.NewRouter(healthHandler),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	// Graceful shutdown on SIGINT / SIGTERM.
@@ -81,9 +90,9 @@ func main() {
 
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("server error", "error", err)
-		cancel()
-		os.Exit(1)
+		return err
 	}
 
 	slog.Info("server exited cleanly")
+	return nil
 }
