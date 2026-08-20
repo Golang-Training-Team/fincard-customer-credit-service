@@ -7,12 +7,18 @@ steps:
         branches: "main feature/*"
         agents: &default_agents
           queue: "kasperdinh-server"
+        plugins:
+          - docker#v5.12.0:
+              image: "golangci/golangci-lint:v1.64.0"
         command: "make lint"
 
       - label: ":test_tube: Test"
         key: "test"
         branches: "main feature/*"
         agents: *default_agents
+        plugins:
+          - docker#v5.12.0:
+              image: "golang:1.25.0"
         command: "make test"
 
   - label: ":package: Build"
@@ -22,6 +28,9 @@ steps:
       - "lint"
       - "test"
     agents: *default_agents
+    plugins:
+      - docker#v5.12.0:
+          image: "golang:1.25.0"
     command: "make build"
     artifact_paths:
       - "dist/app"
