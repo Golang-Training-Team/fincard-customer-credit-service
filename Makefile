@@ -8,6 +8,8 @@ DOCKER_RUN = docker run --rm \
 	-v "$(PWD):/app" \
 	-v "$(HOME)/.ssh:/root/.ssh:ro" \
 	-v "$(HOME)/.gitconfig:/root/.gitconfig:ro" \
+	-v "$(PWD)/.go-cache:/go/pkg/mod" \
+	-v "$(PWD)/.go-cache-build:/root/.cache/go-build" \
 	-e GOPRIVATE=github.com/Golang-Training-Team/* \
 	-w /app
 
@@ -15,6 +17,7 @@ help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 local-up local-db-init: CONFIG = local
+
 local-up: ## Start LocalStack container in background
 	@echo "=== Starting LocalStack ==="
 	@docker compose up -d --wait
@@ -26,9 +29,9 @@ local-down: ## Stop and remove LocalStack container
 local-db-init: ## Initialize DynamoDB table in LocalStack
 	@echo "=== Initializing DynamoDB table in LocalStack ==="
 	@bash -c '$(load_env); \
-		ENDPOINT="$${AWS_ENDPOINT:-http://localhost:4566}"; \
-		TABLE_NAME="$${DYNAMODB_TABLE:-fincard-customer-applications-local}"; \
-		REGION="$${AWS_REGION:-ap-southeast-1}"; \
+		ENDPOINT="$$AWS_ENDPOINT"; \
+		TABLE_NAME="$$DYNAMODB_TABLE"; \
+		REGION="$$AWS_REGION"; \
 		if aws dynamodb describe-table --table-name "$$TABLE_NAME" --endpoint-url "$$ENDPOINT" --region "$$REGION" >/dev/null 2>&1; then \
 			echo "Table '\''$$TABLE_NAME'\'' already exists. Skipping creation."; \
 		else \
@@ -54,17 +57,18 @@ local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-
 
 lint:
 	@echo "=== Running Linter ==="
+	@mkdir -p .go-cache .go-cache-build
 	@$(DOCKER_RUN) $(LINT_IMAGE) golangci-lint run -c .golangci.yaml ./...
 
 test:
 	@echo "=== Running Unit Tests ==="
-	@mkdir -p dist
-	@$(DOCKER_RUN) $(GO_IMAGE) go test ./... -coverprofile=dist/coverage.out
+	@mkdir -p dist .go-cache .go-cache-build
+	@$(DOCKER_RUN) $(GO_IMAGE) go test -v ./... -coverprofile=dist/coverage.out
 
 build:
 	@echo "=== Building Application ==="
-	@mkdir -p dist
-	@$(DOCKER_RUN) -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 $(GO_IMAGE) go build -buildvcs=false -o dist/app .
+	@mkdir -p dist .go-cache .go-cache-build
+	@$(DOCKER_RUN) -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 $(GO_IMAGE) go build -ldflags="-s -w" -buildvcs=false -o dist/app .
 
 define load_env
 	set -euo pipefail; \
@@ -75,8 +79,8 @@ define load_env
 		source "config/$(CONFIG)/settings.cfg"; \
 	fi; \
 	set +a; \
-	ECR_REGISTRY="$${AWS_ACCOUNT_ID}.dkr.ecr.$${AWS_REGION}.amazonaws.com"; \
-	IMAGE_URL="$${ECR_REGISTRY}/$${APP_NAME}:$(CONFIG)-latest"
+	export ECR_REGISTRY="$${AWS_ACCOUNT_ID}.dkr.ecr.$${AWS_REGION}.amazonaws.com"; \
+	export IMAGE_URL="$${ECR_REGISTRY}/$${APP_NAME}:$(CONFIG)-$${BUILDKITE_COMMIT:-latest}"
 endef
 
 deploy-ecr:
@@ -91,16 +95,21 @@ deploy-ecr:
 build-image:
 	@echo "=== Building Docker Image ==="
 	@bash -c '$(load_env); \
+		echo "=== Logging in to Amazon ECR for cache pulling ==="; \
+		aws ecr get-login-password --region "$${AWS_REGION}" | docker login --username AWS --password-stdin "$${ECR_REGISTRY}"; \
 		echo "=== Optimizing Docker Build: pulling previous image as cache source ==="; \
-		docker pull "$${IMAGE_URL}" || true; \
+		LATEST_IMAGE="$${ECR_REGISTRY}/$${APP_NAME}:$(CONFIG)-latest"; \
+		docker pull "$$LATEST_IMAGE" || true; \
 		echo "=== Building Docker Image with cache support ==="; \
 		docker build \
-			--cache-from "$${IMAGE_URL}" \
-			-t "$${IMAGE_URL}" . || { \
+			--cache-from "$$LATEST_IMAGE" \
+			-t "$${IMAGE_URL}" \
+			-t "$$LATEST_IMAGE" . || { \
 			echo "=== Cache build failed; retrying without cache ==="; \
 			docker build \
 				--no-cache \
-				-t "$${IMAGE_URL}" .; \
+				-t "$${IMAGE_URL}" \
+				-t "$$LATEST_IMAGE" .; \
 		}'
 
 push-image:
@@ -109,7 +118,9 @@ push-image:
 		echo "=== Logging in to Amazon ECR ==="; \
 		aws ecr get-login-password --region "$${AWS_REGION}" | docker login --username AWS --password-stdin "$${ECR_REGISTRY}"; \
 		echo "=== Pushing Docker Image ==="; \
-		docker push "$${IMAGE_URL}"'
+		docker push "$${IMAGE_URL}"; \
+		LATEST_IMAGE="$${ECR_REGISTRY}/$${APP_NAME}:$(CONFIG)-latest"; \
+		docker push "$$LATEST_IMAGE"'
 
 deploy-infra:
 	@echo "=== Deploying CloudFormation Stack: DynamoDB ==="
@@ -138,4 +149,4 @@ deploy-infra:
 				PublicSubnet2="$${PUBLIC_SUBNET2}"'
 	@echo "=== Deployment to $(CONFIG) completed successfully! ==="
 
-deploy:  build-image push-image deploy-ecr deploy-infra
+deploy: build-image push-image deploy-ecr deploy-infra

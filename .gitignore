@@ -1,57 +1,32 @@
-# Binaries for programs and plugins
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-
-# Test binary, built with `go test -c`
-*.test
-
-# Output of the go coverage tool
-*.out
-coverage.out
-
-# Go workspace file
-go.work
-go.work.sum
-
-# IDEs/Editors
-.idea/
-.vscode/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-# OS files
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-
-# Build/distribution directories
-bin/
-dist/
-
-# Tool cache
-.toolcache/
-
-# Environment files
-.env
-.env.local
-.env.*.local
-config/dev.env
-config/prod.env
-
-# LocalStack local data & temporary certs
-.localstack/
-machine.json
-*.pem
-*.crt
-*.key
-.claude/
++# Binaries for programs and plugins
++*.exe
++*.exe~
++*.dll
++*.so
++*.dylib
++
++# Test binary, built with `go test -c`
++*.test
++
++# Output of the go coverage tool, specifically when used with LiteIDE
++*.out
++
++# Dependency directories (remove the comment below to include it)
++# vendor/
++
++# Go workspace file
++go.work
++go.work.sum
++
++# env file
++.env
++
++# IDEs
++.idea/
++.vscode/
++
++dist/
++.localstack
++.go-cache
++.go-cache-build
++EOF
