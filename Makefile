@@ -1,6 +1,16 @@
 .PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra local-up local-down local-db-init local-db-reset help
 
 CONFIG ?= dev
+CI_IMAGE ?= fincard-ci-runner:1.25
+
+# Shared Docker execution wrapper with SSH, Git config, and host-level Go caches
+DOCKER_RUN = docker run --rm \
+	-v "$(PWD):/app" \
+	-v "$(HOME)/.ssh:/root/.ssh:ro" \
+	-v "$(HOME)/.gitconfig:/root/.gitconfig:ro" \
+	-v "$(HOME)/go/pkg/mod:/go/pkg/mod" \
+	-v "$(HOME)/.cache/go-build:/root/.cache/go-build" \
+	-w /app
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -21,15 +31,18 @@ local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-
 
 # ==================== CI / APP ====================
 lint: ## Run Linter
-	golangci-lint run -c .golangci.yaml ./...
+	@echo "=== Running Linter ==="
+	@$(DOCKER_RUN) $(CI_IMAGE) golangci-lint run -c .golangci.yaml ./...
 
 test: ## Run Unit Tests
-	mkdir -p dist
-	go test -v ./... -coverprofile=dist/coverage.out
+	@echo "=== Running Unit Tests ==="
+	@mkdir -p dist
+	@$(DOCKER_RUN) $(CI_IMAGE) go test -v ./... -coverprofile=dist/coverage.out
 
 build: ## Build Application
-	mkdir -p dist
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -buildvcs=false -o dist/app .
+	@echo "=== Building Application ==="
+	@mkdir -p dist
+	@$(DOCKER_RUN) $(CI_IMAGE) go build -ldflags="-s -w" -buildvcs=false -o dist/app .
 
 # ==================== DEPLOYMENT ====================
 # A helper to load configs into make variables
@@ -46,7 +59,6 @@ deploy-ecr: ## Deploy CloudFormation Stack: ECR Repository
 		--no-fail-on-empty-changeset --parameter-overrides AppName="$(APP_NAME)"
 
 build-image: ## Build Docker Image with cache
-	aws ecr get-login-password --region $(AWS_REGION) | docker login --username AWS --password-stdin $(ECR_REGISTRY)
 	docker pull $(LATEST_IMAGE) || true
 	docker build --cache-from $(LATEST_IMAGE) -t $(IMAGE_URL) -t $(LATEST_IMAGE) .
 
