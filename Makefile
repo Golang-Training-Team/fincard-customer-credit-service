@@ -14,6 +14,8 @@ DOCKER_RUN = docker run --rm \
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
+local-up local-db-init: CONFIG = local
+
 local-up: ## Start LocalStack container in background
 	@echo "=== Starting LocalStack ==="
 	@docker compose up -d --wait
@@ -22,9 +24,32 @@ local-down: ## Stop and remove LocalStack container
 	@echo "=== Stopping LocalStack ==="
 	@docker compose down
 
-local-db-init: ## Initialize DynamoDB tables in LocalStack
-	@echo "=== Initializing DynamoDB tables ==="
-	@bash -c '$(load_env); bash scripts/setup-local-dynamodb.sh'
+local-db-init: ## Initialize DynamoDB table in LocalStack
+	@echo "=== Initializing DynamoDB table in LocalStack ==="
+	@bash -c '$(load_env); \
+		ENDPOINT="$${AWS_ENDPOINT:-http://localhost:4566}"; \
+		TABLE_NAME="$${DYNAMODB_TABLE:-fincard-customer-applications-local}"; \
+		REGION="$${AWS_REGION:-ap-southeast-1}"; \
+		if aws dynamodb describe-table --table-name "$$TABLE_NAME" --endpoint-url "$$ENDPOINT" --region "$$REGION" >/dev/null 2>&1; then \
+			echo "Table '\''$$TABLE_NAME'\'' already exists. Skipping creation."; \
+		else \
+			echo "Creating table '\''$$TABLE_NAME'\'' on LocalStack ($$ENDPOINT)..."; \
+			aws dynamodb create-table \
+				--table-name "$$TABLE_NAME" \
+				--attribute-definitions \
+					AttributeName=PK,AttributeType=S \
+					AttributeName=SK,AttributeType=S \
+					AttributeName=GSI1PK,AttributeType=S \
+					AttributeName=GSI1SK,AttributeType=S \
+				--key-schema \
+					AttributeName=PK,KeyType=HASH \
+					AttributeName=SK,KeyType=RANGE \
+				--global-secondary-indexes '\''[{"IndexName":"GSI1","KeySchema":[{"AttributeName":"GSI1PK","KeyType":"HASH"},{"AttributeName":"GSI1SK","KeyType":"RANGE"}],"Projection":{"ProjectionType":"ALL"}}]'\'' \
+				--billing-mode PAY_PER_REQUEST \
+				--endpoint-url "$$ENDPOINT" \
+				--region "$$REGION" >/dev/null; \
+			echo "Table '\''$$TABLE_NAME'\'' created successfully."; \
+		fi'
 
 local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-initialize LocalStack DynamoDB
 

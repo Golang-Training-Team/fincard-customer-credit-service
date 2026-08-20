@@ -141,7 +141,7 @@ The table `fincard-customer-applications-<env>` is **exclusively owned** by `fin
 | Billing | `PAY_PER_REQUEST` |
 | PITR | Enabled on AWS |
 | CloudFormation | `cloudformation/dynamodb.yaml` |
-| LocalStack script | `scripts/setup-local-dynamodb.sh` |
+| LocalStack init | `make local-db-init` |
 
 #### Local commands
 

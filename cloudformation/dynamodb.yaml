@@ -18,6 +18,8 @@ Parameters:
 Resources:
   ApplicationsTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       TableName: !Sub "fincard-customer-applications-${EnvironmentName}"
       BillingMode: PAY_PER_REQUEST
@@ -52,6 +54,9 @@ Resources:
 
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
+
+      SSESpecification:
+        SSEEnabled: true
 
       Tags:
         - Key: AppName
