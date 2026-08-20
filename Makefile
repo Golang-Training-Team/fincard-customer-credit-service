@@ -59,10 +59,9 @@ deploy-ecr: ## Deploy CloudFormation Stack: ECR Repository
 	aws cloudformation deploy --template-file cloudformation/ecr.yaml --stack-name "$(APP_NAME)-ecr" \
 		--no-fail-on-empty-changeset --parameter-overrides AppName="$(APP_NAME)"
 
-build-image: ## Build Docker Image with cache
-	chmod +x dist/app 2>/dev/null || true
-	docker pull $(LATEST_IMAGE) || true
-	docker build --cache-from $(LATEST_IMAGE) -t $(IMAGE_URL) -t $(LATEST_IMAGE) .
+build-image: ## Build Docker Image
+	@chmod +x dist/app 2>/dev/null || true
+	@docker build -t $(IMAGE_URL) -t $(LATEST_IMAGE) .
 
 push-image: ## Push Docker Image to ECR
 	docker push $(IMAGE_URL)
