@@ -16,8 +16,6 @@ fincard-customer-credit-service/
 │   ├── dynamodb.yaml          # AWS CloudFormation stack for DynamoDB single-table schema
 │   ├── ecr.yaml               # AWS CloudFormation stack for ECR repository
 │   └── service.yaml           # AWS CloudFormation stack for ECS Fargate service & task definition
-├── scripts/
-│   └── setup-local-dynamodb.sh  # Idempotent LocalStack DynamoDB initialisation script
 ├── config/
 │   ├── dev/
 │   │   └── settings.cfg       # Development environment configuration
