@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.0] - 2026-08-20
+
+### Added
+
+- Customer Applications DynamoDB single-table schema (`fincard-customer-applications-<env>`) with PAY_PER_REQUEST billing and PITR enabled on AWS.
+- GSI1 credit-officer queue index (`STATUS#<status>` / `CREATED_AT#<RFC3339>`) with ProjectionType ALL and sparse indexing for Customer Profile items.
+- Idempotent LocalStack DynamoDB initialization via `make local-db-init`, aligned with the production table key schema and GSI1.
+- AWS CloudFormation deployment integrated into `make deploy-infra CONFIG=dev|prod`; DynamoDB stack deploys before ECS service stack.
+
 ## [0.5.1] - 2026-08-19
 
 ### Added
