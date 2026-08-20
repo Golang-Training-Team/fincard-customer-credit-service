@@ -43,6 +43,7 @@ build: ## Build Application
 	@echo "=== Building Application ==="
 	@mkdir -p dist
 	@$(DOCKER_RUN) $(CI_IMAGE) go build -ldflags="-s -w" -buildvcs=false -o dist/app .
+	@chmod +x dist/app 2>/dev/null || true
 
 # ==================== DEPLOYMENT ====================
 # A helper to load configs into make variables
@@ -59,6 +60,7 @@ deploy-ecr: ## Deploy CloudFormation Stack: ECR Repository
 		--no-fail-on-empty-changeset --parameter-overrides AppName="$(APP_NAME)"
 
 build-image: ## Build Docker Image with cache
+	chmod +x dist/app 2>/dev/null || true
 	docker pull $(LATEST_IMAGE) || true
 	docker build --cache-from $(LATEST_IMAGE) -t $(IMAGE_URL) -t $(LATEST_IMAGE) .
 
