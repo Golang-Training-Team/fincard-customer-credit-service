@@ -24,7 +24,7 @@ steps:
     agents: *default_agents
     command: "make build"
     artifact_paths:
-      - "dist/*"
+      - "dist/app"
 
   - group: ":rocket: Deploy DEV"
     key: "deploy-dev"
@@ -35,24 +35,20 @@ steps:
         branches: "feature/*"
         agents: *default_agents
         command: "make deploy-ecr CONFIG=dev"
+        concurrency: 1
+        concurrency_group: "deploy-dev-infra"
 
       - wait
 
-      - label: ":docker: Build image"
-        key: "dev-build-image"
+      - label: ":docker: Build & Push Image"
+        key: "dev-docker"
         branches: "feature/*"
         agents: *default_agents
         command:
-          - "buildkite-agent artifact download 'dist/*' ."
-          - "make build-image CONFIG=dev"
-
-      - wait
-
-      - label: ":docker: Push image"
-        key: "dev-push-image"
-        branches: "feature/*"
-        agents: *default_agents
-        command: "make push-image CONFIG=dev"
+          - "buildkite-agent artifact download 'dist/app' ."
+          - "make build-image push-image CONFIG=dev"
+        concurrency: 1
+        concurrency_group: "deploy-dev-docker"
 
       - wait
 
@@ -61,6 +57,8 @@ steps:
         branches: "feature/*"
         agents: *default_agents
         command: "make deploy-infra CONFIG=dev"
+        concurrency: 1
+        concurrency_group: "deploy-dev-infra"
 
   - block: ":rocket: Release to PROD?"
     key: "release-prod"
@@ -76,24 +74,20 @@ steps:
         branches: "main"
         agents: *default_agents
         command: "make deploy-ecr CONFIG=prod"
+        concurrency: 1
+        concurrency_group: "deploy-prod-infra"
 
       - wait
 
-      - label: ":docker: Build image"
-        key: "prod-build-image"
+      - label: ":docker: Build & Push Image"
+        key: "prod-docker"
         branches: "main"
         agents: *default_agents
         command:
-          - "buildkite-agent artifact download 'dist/*' ."
-          - "make build-image CONFIG=prod"
-
-      - wait
-
-      - label: ":docker: Push image"
-        key: "prod-push-image"
-        branches: "main"
-        agents: *default_agents
-        command: "make push-image CONFIG=prod"
+          - "buildkite-agent artifact download 'dist/app' ."
+          - "make build-image push-image CONFIG=prod"
+        concurrency: 1
+        concurrency_group: "deploy-prod-docker"
 
       - wait
 
@@ -102,3 +96,5 @@ steps:
         branches: "main"
         agents: *default_agents
         command: "make deploy-infra CONFIG=prod"
+        concurrency: 1
+        concurrency_group: "deploy-prod-infra"

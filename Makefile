@@ -1,108 +1,78 @@
 .PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra local-up local-down local-db-init local-db-reset help
 
 CONFIG ?= dev
-GOLANGCI_LINT_VERSION ?= latest
-GO_IMAGE ?= golang:1.25.12
-LINT_IMAGE ?= golangci/golangci-lint:$(GOLANGCI_LINT_VERSION)
+CI_IMAGE ?= fincard-ci-runner:1.25
+
+# Shared Docker execution wrapper with SSH, Git config, and host-level Go caches
 DOCKER_RUN = docker run --rm \
 	-v "$(PWD):/app" \
 	-v "$(HOME)/.ssh:/root/.ssh:ro" \
 	-v "$(HOME)/.gitconfig:/root/.gitconfig:ro" \
-	-e GOPRIVATE=github.com/Golang-Training-Team/* \
+	-v "$(HOME)/go/pkg/mod:/go/pkg/mod" \
+	-v "$(HOME)/.cache/go-build:/root/.cache/go-build" \
 	-w /app
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
+# ==================== LOCAL DEV ====================
+local-up local-db-init: CONFIG = local
+
 local-up: ## Start LocalStack container in background
-	@echo "=== Starting LocalStack ==="
 	@docker compose up -d --wait
 
 local-down: ## Stop and remove LocalStack container
-	@echo "=== Stopping LocalStack ==="
 	@docker compose down
 
-local-db-init: ## Initialize DynamoDB tables in LocalStack
-	@echo "=== Initializing DynamoDB tables ==="
-	@bash -c '$(load_env); bash scripts/setup-local-dynamodb.sh'
+local-db-init: ## Initialize DynamoDB table in LocalStack
+	@./scripts/init-local-db.sh
 
-local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-initialize LocalStack DynamoDB
+local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-initialize LocalStack
 
-lint:
+# ==================== CI / APP ====================
+lint: ## Run Linter
 	@echo "=== Running Linter ==="
-	@$(DOCKER_RUN) $(LINT_IMAGE) golangci-lint run -c .golangci.yaml ./...
+	@$(DOCKER_RUN) $(CI_IMAGE) golangci-lint run -c .golangci.yaml ./...
 
-test:
+test: ## Run Unit Tests
 	@echo "=== Running Unit Tests ==="
 	@mkdir -p dist
-	@$(DOCKER_RUN) $(GO_IMAGE) go test ./... -coverprofile=dist/coverage.out
+	@$(DOCKER_RUN) $(CI_IMAGE) go test -v ./... -coverprofile=dist/coverage.out
 
-build:
+build: ## Build Application
 	@echo "=== Building Application ==="
 	@mkdir -p dist
-	@$(DOCKER_RUN) -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 $(GO_IMAGE) go build -buildvcs=false -o dist/app .
+	@$(DOCKER_RUN) $(CI_IMAGE) go build -ldflags="-s -w" -buildvcs=false -o dist/app .
+	@chmod +x dist/app 2>/dev/null || true
 
-define load_env
-	set -euo pipefail; \
-	export CONFIG="$(CONFIG)"; \
-	set -a; \
-	source "config/settings.cfg"; \
-	if [ -f "config/$(CONFIG)/settings.cfg" ]; then \
-		source "config/$(CONFIG)/settings.cfg"; \
-	fi; \
-	set +a; \
-	ECR_REGISTRY="$${AWS_ACCOUNT_ID}.dkr.ecr.$${AWS_REGION}.amazonaws.com"; \
-	IMAGE_URL="$${ECR_REGISTRY}/$${APP_NAME}:$(CONFIG)-latest"
-endef
+# ==================== DEPLOYMENT ====================
+# A helper to load configs into make variables
+include config/settings.cfg
+-include config/$(CONFIG)/settings.cfg
 
-deploy-ecr:
-	@echo "=== Deploying CloudFormation Stack: ECR Repository ==="
-	@bash -c '$(load_env); \
-		aws cloudformation deploy \
-			--template-file cloudformation/ecr.yaml \
-			--stack-name "$${APP_NAME}-ecr" \
-			--no-fail-on-empty-changeset \
-			--parameter-overrides AppName="$${APP_NAME}"'
+ECR_REGISTRY = $(AWS_ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com
+IMAGE_TAG = $(CONFIG)-$(if $(BUILDKITE_COMMIT),$(BUILDKITE_COMMIT),latest)
+IMAGE_URL = $(ECR_REGISTRY)/$(APP_NAME):$(IMAGE_TAG)
+LATEST_IMAGE = $(ECR_REGISTRY)/$(APP_NAME):$(CONFIG)-latest
 
-build-image:
-	@echo "=== Building Docker Image ==="
-	@bash -c '$(load_env); \
-		echo "=== Optimizing Docker Build: pulling previous image as cache source ==="; \
-		docker pull "$${IMAGE_URL}" || true; \
-		echo "=== Building Docker Image with cache support ==="; \
-		docker build \
-			--cache-from "$${IMAGE_URL}" \
-			-t "$${IMAGE_URL}" . || { \
-			echo "=== Cache build failed; retrying without cache ==="; \
-			docker build \
-				--no-cache \
-				-t "$${IMAGE_URL}" .; \
-		}'
+deploy-ecr: ## Deploy CloudFormation Stack: ECR Repository
+	aws cloudformation deploy --template-file cloudformation/ecr.yaml --stack-name "$(APP_NAME)-ecr" \
+		--no-fail-on-empty-changeset --parameter-overrides AppName="$(APP_NAME)"
 
-push-image:
-	@echo "=== Pushing Docker Image to ECR ==="
-	@bash -c '$(load_env); \
-		echo "=== Logging in to Amazon ECR ==="; \
-		aws ecr get-login-password --region "$${AWS_REGION}" | docker login --username AWS --password-stdin "$${ECR_REGISTRY}"; \
-		echo "=== Pushing Docker Image ==="; \
-		docker push "$${IMAGE_URL}"'
+build-image: ## Build Docker Image
+	@chmod +x dist/app 2>/dev/null || true
+	@docker build -t $(IMAGE_URL) -t $(LATEST_IMAGE) .
 
-deploy-infra:
-	@echo "=== Deploying CloudFormation Stack: ECS Service ==="
-	@bash -c '$(load_env); \
-		aws cloudformation deploy \
-			--template-file cloudformation/service.yaml \
-			--stack-name "$${APP_NAME}-api-$(CONFIG)" \
-			--capabilities CAPABILITY_NAMED_IAM \
-			--no-fail-on-empty-changeset \
-			--parameter-overrides \
-				AppName="$${APP_NAME}" \
-				EnvironmentName="$(CONFIG)" \
-				ImageUrl="$${IMAGE_URL}" \
-				AppConfigPath="config/$(CONFIG)/settings.cfg" \
-				VpcName="$${VPC_NAME}" \
-				PublicSubnet1="$${PUBLIC_SUBNET1}" \
-				PublicSubnet2="$${PUBLIC_SUBNET2}"'; \
-	echo "=== Deployment to $(CONFIG) completed successfully! ==="
+push-image: ## Push Docker Image to ECR
+	docker push $(IMAGE_URL)
+	docker push $(LATEST_IMAGE)
 
-deploy:  build-image push-image deploy-ecr deploy-infra
+deploy-infra: ## Deploy DynamoDB and ECS Service
+	aws cloudformation deploy --template-file cloudformation/dynamodb.yaml --stack-name "$(APP_NAME)-dynamodb-$(CONFIG)" \
+		--no-fail-on-empty-changeset --parameter-overrides AppName="$(APP_NAME)" EnvironmentName="$(CONFIG)"
+	aws cloudformation deploy --template-file cloudformation/service.yaml --stack-name "$(APP_NAME)-api-$(CONFIG)" \
+		--capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+		--parameter-overrides AppName="$(APP_NAME)" EnvironmentName="$(CONFIG)" ImageUrl="$(IMAGE_URL)" \
+		AppConfigPath="config/$(CONFIG)/settings.cfg" VpcName="$(VPC_NAME)" PublicSubnet1="$(PUBLIC_SUBNET1)" PublicSubnet2="$(PUBLIC_SUBNET2)"
+
+deploy: build-image push-image deploy-ecr deploy-infra

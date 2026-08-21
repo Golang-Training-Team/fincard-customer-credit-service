@@ -1,7 +1,7 @@
 services:
   localstack:
-    container_name: card-onboarding-localstack
-    image: localstack/localstack:4.14
+    container_name: fincard-localstack
+    image: localstack/localstack-pro:stable
     ports:
       - "4566:4566"
     environment:
@@ -9,8 +9,8 @@ services:
       - DEFAULT_REGION=ap-southeast-1
       - AWS_DEFAULT_REGION=ap-southeast-1
       - DOCKER_HOST=unix:///var/run/docker.sock
+      - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN}
     volumes:
-      - "./scripts/setup-local-dynamodb.sh:/etc/localstack/init/ready.d/init-aws.sh"
       - "./.localstack:/var/lib/localstack"
       - "/var/run/docker.sock:/var/run/docker.sock"
     healthcheck:
