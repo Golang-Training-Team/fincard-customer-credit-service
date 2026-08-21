@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/gin-gonic/gin"
 )
@@ -34,7 +35,7 @@ func (h *HealthHandler) Readiness(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	_, err := h.db.ListTables(ctx, &dynamodb.ListTablesInput{Limit: int32Ptr(1)})
+	_, err := h.db.ListTables(ctx, &dynamodb.ListTablesInput{Limit: aws.Int32(1)})
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"status":   "DOWN",
@@ -48,5 +49,3 @@ func (h *HealthHandler) Readiness(c *gin.Context) {
 		"database": "UP",
 	})
 }
-
-func int32Ptr(v int32) *int32 { return &v }

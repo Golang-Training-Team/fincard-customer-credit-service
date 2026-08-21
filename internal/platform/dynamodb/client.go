@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -34,7 +35,7 @@ func NewClient(ctx context.Context, cfg config.EnvConfig) (*dynamodb.Client, err
 	dynamoOpts := []func(*dynamodb.Options){}
 	if cfg.DynamoDBEndpoint != "" {
 		dynamoOpts = append(dynamoOpts, func(o *dynamodb.Options) {
-			o.BaseEndpoint = &cfg.DynamoDBEndpoint
+			o.BaseEndpoint = aws.String(cfg.DynamoDBEndpoint)
 		})
 	}
 

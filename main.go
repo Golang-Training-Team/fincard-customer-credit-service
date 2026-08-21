@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -24,10 +23,10 @@ func main() {
 }
 
 func run() error {
-	// 1. Detect environment (default: dev).
+	// 1. Detect environment (default: local).
 	env := os.Getenv("ENV")
 	if env == "" {
-		env = "dev"
+		env = "local"
 	}
 
 	// 2. Resolve config path: explicit override > env-based fallback.
@@ -48,7 +47,8 @@ func run() error {
 		Output: os.Stdout,
 	})
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("failed to initialize logger", "error", err)
+		return err
 	}
 
 	logger.SetDefault(commonLogger)
@@ -74,10 +74,10 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	logger.InfoContext(context.Background(), "starting %s on %s in %s environment", appConfig.AppName, appConfig.AppAddr, envConfig.Env)
+	logger.InfoContext(context.Background(), "starting service", "app", appConfig.AppName, "addr", appConfig.AppAddr, "env", envConfig.Env)
 
 	if err := srv.ListenAndServe(); err != nil {
-		logger.ErrorContext(context.Background(), "failed to start server: %v", err)
+		logger.ErrorContext(context.Background(), "failed to start server", "error", err)
 		return err
 	}
 	return nil
