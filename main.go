@@ -12,7 +12,7 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/platform/dynamodb"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store/dynamodb"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
@@ -37,7 +37,7 @@ func run() error {
 
 	appConfig, err := config.LoadAppConfig(configPath)
 	if err != nil {
-		slog.Error("failed to load app config", "error", err, "path", configPath)
+		logger.ErrorContext(context.Background(), "failed to load app config", "error", err, "path", configPath)
 		return err
 	}
 	envConfig := config.LoadEnvConfig(appConfig.RawSettings())
@@ -47,7 +47,7 @@ func run() error {
 		Output: os.Stdout,
 	})
 	if err != nil {
-		slog.Error("failed to initialize logger", "error", err)
+		logger.ErrorContext(context.Background(), "failed to initialize logger", "error", err)
 		return err
 	}
 
@@ -59,7 +59,7 @@ func run() error {
 	// 3. Initialize DynamoDB client for readiness probe.
 	dbClient, err := dynamodb.NewClient(context.Background(), envConfig)
 	if err != nil {
-		slog.Error("failed to create DynamoDB client", "error", err)
+		logger.ErrorContext(context.Background(), "failed to create DynamoDB client", "error", err)
 		return err
 	}
 

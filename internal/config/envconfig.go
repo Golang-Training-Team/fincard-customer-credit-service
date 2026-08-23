@@ -6,7 +6,6 @@ import (
 
 type EnvConfig struct {
 	Env              string
-	Port             string
 	AwsRegion        string
 	AwsEndpoint      string // Unified LocalStack/AWS endpoint for all service clients
 	DynamoDBEndpoint string // Service-specific override; falls back to AwsEndpoint
@@ -23,8 +22,6 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 		region = "ap-southeast-1"
 	}
 
-	port := getEnv("PORT", cfg["PORT"])
-
 	// Unified AWS endpoint resolution (LocalStack uses a single edge port for all services):
 	//   1. AWS_ENDPOINT_URL env var       (highest priority — AWS SDK v2 convention)
 	//   2. AWS_ENDPOINT env var           (legacy / docker-compose convention)
@@ -36,7 +33,6 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 
 	return EnvConfig{
 		Env:              env,
-		Port:             port,
 		AwsRegion:        region,
 		AwsEndpoint:      awsEndpoint,
 		DynamoDBEndpoint: dynamoEndpoint,
