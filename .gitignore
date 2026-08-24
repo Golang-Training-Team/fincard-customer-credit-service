@@ -29,3 +29,5 @@ dist/
 .localstack
 .go-cache
 .go-cache-build
+.claude/
+plan.md
