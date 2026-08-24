@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.0] - 2026-08-24
+
+### Added
+
+- Customer profile domain entity and repository contract under `internal/customer`.
+- SDK-independent DynamoDB customer profile mapping using `CUSTOMER#<customer_id>` / `PROFILE` keys.
+- Integer VND representation for monthly income and sparse GSI1-safe profile items.
+- Unit tests for key construction, persistence mapping, timestamps, and invalid stored data.
+
 ## [0.6.0] - 2026-08-20
 
 ### Added
