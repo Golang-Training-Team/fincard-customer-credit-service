@@ -1,6 +1,7 @@
 package customer
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,7 +15,9 @@ func TestCustomerProfilePartitionKey(t *testing.T) {
 		want       string
 	}{
 		{name: "standard ID", customerID: "usr_abc123xyz", want: "CUSTOMER#usr_abc123xyz"},
+		{name: "UUID", customerID: "550e8400-e29b-41d4-a716-446655440000", want: "CUSTOMER#550e8400-e29b-41d4-a716-446655440000"},
 		{name: "empty ID is not validated by mapping", customerID: "", want: "CUSTOMER#"},
+		{name: "special characters", customerID: "customer/vi:123?#%", want: "CUSTOMER#customer/vi:123?#%"},
 	}
 
 	for _, tt := range tests {
@@ -60,30 +63,38 @@ func TestProfileToItem(t *testing.T) {
 
 func TestCustomerProfileItemSchema(t *testing.T) {
 	itemType := reflect.TypeOf(customerProfileItem{})
-	wantTags := []string{
-		"PK",
-		"SK",
-		"CustomerID",
-		"FullName",
-		"PhoneNumber",
-		"NationalID",
-		"DateOfBirth",
-		"MonthlyIncome",
-		"CreatedAt",
-		"UpdatedAt",
+	wantTags := map[string]string{
+		"PK":            "PK",
+		"SK":            "SK",
+		"CustomerID":    "CustomerID",
+		"FullName":      "FullName",
+		"PhoneNumber":   "PhoneNumber",
+		"NationalID":    "NationalID",
+		"DateOfBirth":   "DateOfBirth",
+		"MonthlyIncome": "MonthlyIncome",
+		"CreatedAt":     "CreatedAt",
+		"UpdatedAt":     "UpdatedAt",
 	}
 
 	if itemType.NumField() != len(wantTags) {
 		t.Fatalf("customerProfileItem has %d fields, want exactly %d", itemType.NumField(), len(wantTags))
 	}
 
-	for i, wantTag := range wantTags {
+	for i := 0; i < itemType.NumField(); i++ {
 		field := itemType.Field(i)
+		wantTag, ok := wantTags[field.Name]
+		if !ok {
+			t.Errorf("customerProfileItem has unexpected field %s", field.Name)
+			continue
+		}
 		if got := field.Tag.Get("dynamodbav"); got != wantTag {
 			t.Errorf("field %s has dynamodbav tag %q, want %q", field.Name, got, wantTag)
 		}
-		if field.Name == "GSI1PK" || field.Name == "GSI1SK" {
-			t.Errorf("customer profile item must not contain field %s", field.Name)
+	}
+
+	for _, fieldName := range []string{"GSI1PK", "GSI1SK"} {
+		if _, ok := itemType.FieldByName(fieldName); ok {
+			t.Errorf("customerProfileItem must not contain field %s", fieldName)
 		}
 	}
 
@@ -93,6 +104,65 @@ func TestCustomerProfileItemSchema(t *testing.T) {
 	}
 	if monthlyIncomeField.Type.Kind() != reflect.Int64 {
 		t.Fatalf("MonthlyIncome kind = %s, want int64", monthlyIncomeField.Type.Kind())
+	}
+}
+
+func TestProfileToItemConvertsTimestampsToUTC(t *testing.T) {
+	tests := []struct {
+		name     string
+		local    time.Time
+		wantTime string
+	}{
+		{
+			name:     "ICT",
+			local:    time.Date(2026, time.August, 17, 15, 0, 0, 123456789, time.FixedZone("ICT", 7*60*60)),
+			wantTime: "2026-08-17T08:00:00.123456789Z",
+		},
+		{
+			name:     "EST",
+			local:    time.Date(2026, time.January, 17, 3, 4, 5, 600, time.FixedZone("EST", -5*60*60)),
+			wantTime: "2026-01-17T08:04:05.0000006Z",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			profile := Profile{CreatedAt: tt.local, UpdatedAt: tt.local}
+			item := profileToItem(profile)
+
+			if item.CreatedAt != tt.wantTime {
+				t.Errorf("CreatedAt = %q, want %q", item.CreatedAt, tt.wantTime)
+			}
+			if item.UpdatedAt != tt.wantTime {
+				t.Errorf("UpdatedAt = %q, want %q", item.UpdatedAt, tt.wantTime)
+			}
+			if want := tt.local.UTC().Format(time.RFC3339Nano); item.CreatedAt != want {
+				t.Errorf("CreatedAt = %q, want UTC RFC3339Nano value %q", item.CreatedAt, want)
+			}
+		})
+	}
+}
+
+func TestProfileToItemPreservesBoundaryValuesAndUnicode(t *testing.T) {
+	tests := []struct {
+		name          string
+		monthlyIncome int64
+		fullName      string
+	}{
+		{name: "zero income", monthlyIncome: 0, fullName: "Nguyễn Thị Ánh"},
+		{name: "maximum income", monthlyIncome: math.MaxInt64, fullName: "Trần Đức Việt"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			item := profileToItem(Profile{MonthlyIncome: tt.monthlyIncome, FullName: tt.fullName})
+			if item.MonthlyIncome != tt.monthlyIncome {
+				t.Errorf("MonthlyIncome = %d, want %d", item.MonthlyIncome, tt.monthlyIncome)
+			}
+			if item.FullName != tt.fullName {
+				t.Errorf("FullName = %q, want %q", item.FullName, tt.fullName)
+			}
+		})
 	}
 }
 
