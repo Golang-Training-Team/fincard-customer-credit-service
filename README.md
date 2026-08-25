@@ -1,6 +1,6 @@
 # Fincard Customer Credit Service
 
-A RESTful HTTP service written in Go (Go 1.25+) for managing customer credit profiles within the Fincard ecosystem. The service features configuration loading, HTTP routing, in-memory customer repository (ready for DynamoDB integration), containerized deployment with Docker, CloudFormation templates for AWS infrastructure, and Buildkite CI/CD pipelines.
+A RESTful HTTP service written in Go (Go 1.25+) for managing customer credit profiles within the Fincard ecosystem. The service features configuration loading, HTTP routing, a customer profile domain model and repository abstraction prepared for DynamoDB adapter integration, containerized deployment with Docker, CloudFormation templates for AWS infrastructure, and Buildkite CI/CD pipelines.
 
 ---
 
@@ -26,19 +26,12 @@ fincard-customer-credit-service/
 │   ├── config/
 │   │   ├── appconfig.go       # Application config loader (APP_NAME, APP_ADDR)
 │   │   └── envconfig.go       # Environment variable loader (ENV, AWS_REGION, etc.)
-│   ├── handler/
-│   │   └── health_handler.go  # Liveness (/health) and readiness (/ready) probes
-│   ├── httpclient/
-│   │   └── client.go          # Outbound HTTP client with tracing transport
-│   ├── middleware/
-│   │   ├── correlation.go     # Correlation-ID middleware
-│   │   ├── request_logger.go  # Request logging middleware
-│   │   ├── request_source.go  # Request-Source middleware
-│   │   └── transport.go       # Outbound HTTP tracing transport
-│   ├── platform/
-│   │   └── dynamodb/
-│   │       └── client.go      # DynamoDB client (LocalStack-aware endpoint resolution)
-│   └── internal.go            # Gin router setup and middleware wiring
+│   ├── customer/
+│   │   ├── entity.go          # Customer profile domain entity
+│   │   ├── mapping.go         # DynamoDB item and key mapping
+│   │   ├── mapping_test.go    # Customer profile mapping unit tests
+│   │   └── repository.go      # Customer profile repository contract
+│   └── internal.go            # Router setup and health check handler
 ├── .golangci.yaml             # Go linter configuration
 ├── Dockerfile                 # Multi-stage Docker build definition
 ├── Makefile                   # Build, test, lint, containerize, and deploy commands

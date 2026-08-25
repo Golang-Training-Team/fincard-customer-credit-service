@@ -2,19 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.7.0] - 2026-08-21
-
-### Changed
-
-- **Breaking**: Replaced `/healthz` with split health probes: `/health` (liveness) and `/ready` (readiness).
-- Readiness probe now pings DynamoDB via `ListTables` with a 3-second timeout and returns `503` when the database is unreachable.
-- Unified AWS endpoint resolution in `EnvConfig`: `AWS_ENDPOINT_URL` (AWS SDK v2 convention) → `AWS_ENDPOINT` (legacy/docker-compose) → `settings.cfg` fallback.
-- Added `DYNAMODB_ENDPOINT` as a service-specific override that takes precedence over the unified `AWS_ENDPOINT`.
+## [0.7.0] - 2026-08-24
 
 ### Added
 
-- Initialized DynamoDB client at application startup (`internal/platform/dynamodb/client.go`) with LocalStack-aware endpoint and credential configuration.
-- `DynamoDBPinger` interface on `HealthHandler` for testable readiness probe.
+- Customer profile domain entity and repository contract under `internal/customer`.
+- SDK-independent DynamoDB customer profile mapping using `CUSTOMER#<customer_id>` / `PROFILE` keys.
+- Integer VND representation for monthly income and sparse GSI1-safe profile items.
+- Unit tests for key construction, persistence mapping, timestamps, and invalid stored data.
 
 ## [0.6.0] - 2026-08-20
 
