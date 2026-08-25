@@ -31,7 +31,18 @@ fincard-customer-credit-service/
 │   │   ├── mapping.go         # DynamoDB item and key mapping
 │   │   ├── mapping_test.go    # Customer profile mapping unit tests
 │   │   └── repository.go      # Customer profile repository contract
-│   └── internal.go            # Router setup and health check handler
+│   ├── handler/
+│   │   ├── health_handler.go  # Health check handler (liveness & readiness)
+│   │   └── health_handler_test.go
+│   ├── httpclient/
+│   │   └── client.go          # Shared HTTP client with tracing transport
+│   ├── middleware/
+│   │   ├── transport.go       # Outbound HTTP tracing transport
+│   │   └── transport_test.go
+│   ├── store/
+│   │   └── client.go          # DynamoDB client setup
+│   ├── internal.go            # Router setup and health check handler
+│   └── internal_test.go
 ├── .golangci.yaml             # Go linter configuration
 ├── Dockerfile                 # Multi-stage Docker build definition
 ├── Makefile                   # Build, test, lint, containerize, and deploy commands
