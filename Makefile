@@ -5,13 +5,12 @@ CI_IMAGE ?= fincard-ci-runner:1.25
 
 # Shared Docker execution wrapper with SSH, Git config, and host-level Go caches
 DOCKER_RUN = docker run --rm \
- --user $(shell id -u):$(shell id -g) \
-	-v "$(PWD):/app" \
-	-v "$(HOME)/.ssh:/root/.ssh:ro" \
-	-v "$(HOME)/.gitconfig:/root/.gitconfig:ro" \
-	-v "$(HOME)/go/pkg/mod:/go/pkg/mod" \
-	-v "$(HOME)/.cache/go-build:/root/.cache/go-build" \
-	-w /app
+  -v "$(PWD):/app" \
+  -v "$(HOME)/.ssh:/kasperdinh/.ssh:ro" \
+  -v "$(HOME)/.gitconfig:/kasperdinh/.gitconfig:ro" \
+  -v "$(HOME)/go/pkg/mod:/go/pkg/mod" \
+  -v "$(HOME)/.cache/go-build:/kasperdinh/.cache/go-build" \
+  -w /app
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
