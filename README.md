@@ -31,7 +31,18 @@ fincard-customer-credit-service/
 │   │   ├── mapping.go         # DynamoDB item and key mapping
 │   │   ├── mapping_test.go    # Customer profile mapping unit tests
 │   │   └── repository.go      # Customer profile repository contract
-│   └── internal.go            # Router setup and health check handler
+│   ├── handler/
+│   │   ├── health_handler.go  # Health check handler (liveness & readiness)
+│   │   └── health_handler_test.go
+│   ├── httpclient/
+│   │   └── client.go          # Shared HTTP client with tracing transport
+│   ├── middleware/
+│   │   ├── transport.go       # Outbound HTTP tracing transport
+│   │   └── transport_test.go
+│   ├── store/
+│   │   └── client.go          # DynamoDB client setup
+│   ├── internal.go            # Router setup and health check handler
+│   └── internal_test.go
 ├── .golangci.yaml             # Go linter configuration
 ├── Dockerfile                 # Multi-stage Docker build definition
 ├── Makefile                   # Build, test, lint, containerize, and deploy commands
@@ -44,9 +55,10 @@ fincard-customer-credit-service/
 
 ## API Endpoints
 
-| HTTP Method | Endpoint   | Description           | Request Body | Success Response | Error Responses |
-| :---------- | :--------- | :-------------------- | :----------- | :--------------- | :-------------- | --- |
-| `GET`       | `/healthz` | Health check endpoint | N/A          | `200 OK`         | N/A             |     |
+| HTTP Method | Endpoint  | Description                                    | Request Body | Success Response                         | Error Responses                           |
+| :---------- | :-------- | :--------------------------------------------- | :----------- | :--------------------------------------- | :---------------------------------------- |
+| `GET`       | `/health` | Liveness probe — returns `200` unconditionally | N/A          | `200 {"status":"UP"}`                    | N/A                                       |
+| `GET`       | `/ready`  | Readiness probe — pings DynamoDB (3 s timeout) | N/A          | `200 {"status":"READY","database":"UP"}` | `503 {"status":"DOWN","database":"DOWN"}` |
 
 ---
 
@@ -114,17 +126,41 @@ Once LocalStack is running, the service connects to it via `AWS_ENDPOINT` config
 
 ## Example Requests
 
-### 1. Health Check
+### 1. Health Check (Liveness)
 
 ```bash
-curl -X GET http://localhost:8080/healthz
+curl -X GET http://localhost:8080/health
 ```
 
 **Response (`200 OK`):**
 
 ```json
 {
-  "status": "ok"
+  "status": "UP"
+}
+```
+
+### 2. Readiness Probe
+
+```bash
+curl -X GET http://localhost:8080/ready
+```
+
+**Response — DynamoDB reachable (`200 OK`):**
+
+```json
+{
+  "status": "READY",
+  "database": "UP"
+}
+```
+
+**Response — DynamoDB unreachable (`503 Service Unavailable`):**
+
+```json
+{
+  "status": "DOWN",
+  "database": "DOWN"
 }
 ```
 
@@ -138,13 +174,13 @@ The table `fincard-customer-applications-<env>` is **exclusively owned** by `fin
 
 ### Infrastructure
 
-| Property | Value |
-|---|---|
-| Design | Single-Table Design |
-| Billing | `PAY_PER_REQUEST` |
-| PITR | Enabled on AWS |
-| CloudFormation | `cloudformation/dynamodb.yaml` |
-| LocalStack init | `make local-db-init` |
+| Property        | Value                          |
+| --------------- | ------------------------------ |
+| Design          | Single-Table Design            |
+| Billing         | `PAY_PER_REQUEST`              |
+| PITR            | Enabled on AWS                 |
+| CloudFormation  | `cloudformation/dynamodb.yaml` |
+| LocalStack init | `make local-db-init`           |
 
 #### Local commands
 
@@ -161,24 +197,25 @@ make deploy-infra CONFIG=prod   # Deploys DynamoDB stack then ECS service stack 
 ```
 
 CloudFormation stack names:
+
 - `fincard-customer-credit-service-dynamodb-dev` → table `fincard-customer-applications-dev`
 - `fincard-customer-credit-service-dynamodb-prod` → table `fincard-customer-applications-prod`
 
 ### Primary Key Schema
 
-| Entity | PK | SK |
-|---|---|---|
-| Customer Profile | `CUSTOMER#<customer_id>` | `PROFILE` |
+| Entity           | PK                       | SK                     |
+| ---------------- | ------------------------ | ---------------------- |
+| Customer Profile | `CUSTOMER#<customer_id>` | `PROFILE`              |
 | Card Application | `CUSTOMER#<customer_id>` | `APPLICATION#<app_id>` |
 
 ### GSI1 — Credit-Officer Queue
 
-| Property | Value |
-|---|---|
-| Index name | `GSI1` |
-| GSI1PK | `STATUS#<status>` |
-| GSI1SK | `CREATED_AT#<RFC3339_timestamp>` |
-| ProjectionType | `ALL` |
+| Property        | Value                                                                     |
+| --------------- | ------------------------------------------------------------------------- |
+| Index name      | `GSI1`                                                                    |
+| GSI1PK          | `STATUS#<status>`                                                         |
+| GSI1SK          | `CREATED_AT#<RFC3339_timestamp>`                                          |
+| ProjectionType  | `ALL`                                                                     |
 | Sparse indexing | Customer Profile items omit GSI1PK/GSI1SK and are excluded from the index |
 
 ### Item Attributes
@@ -187,42 +224,42 @@ CloudFormation stack names:
 
 #### Customer Profile
 
-| Attribute | Type |
-|---|---|
-| CustomerID | String |
-| FullName | String |
-| PhoneNumber | String |
-| NationalID | String |
-| DateOfBirth | String |
-| MonthlyIncome | Number |
-| CreatedAt | String (RFC3339) |
-| UpdatedAt | String (RFC3339) |
+| Attribute     | Type             |
+| ------------- | ---------------- |
+| CustomerID    | String           |
+| FullName      | String           |
+| PhoneNumber   | String           |
+| NationalID    | String           |
+| DateOfBirth   | String           |
+| MonthlyIncome | Number           |
+| CreatedAt     | String (RFC3339) |
+| UpdatedAt     | String (RFC3339) |
 
 #### Card Application
 
-| Attribute | Type |
-|---|---|
-| ApplicationID | String |
-| CustomerID | String |
-| Status | String |
-| CreditLimitRequested | Number |
-| CreditLimitApproved | Number |
-| BureauScore | Number |
-| RejectionReason | String |
-| OfficerID | String |
-| ReviewedAt | String (RFC3339) |
-| CreatedAt | String (RFC3339) |
-| UpdatedAt | String (RFC3339) |
+| Attribute            | Type             |
+| -------------------- | ---------------- |
+| ApplicationID        | String           |
+| CustomerID           | String           |
+| Status               | String           |
+| CreditLimitRequested | Number           |
+| CreditLimitApproved  | Number           |
+| BureauScore          | Number           |
+| RejectionReason      | String           |
+| OfficerID            | String           |
+| ReviewedAt           | String (RFC3339) |
+| CreatedAt            | String (RFC3339) |
+| UpdatedAt            | String (RFC3339) |
 
 ### Access Patterns
 
-| ID | Operation | Key condition |
-|---|---|---|
-| AP-01 | `GetItem` — fetch customer profile | PK = `CUSTOMER#<id>`, SK = `PROFILE` |
-| AP-02 | `PutItem` — create/update customer profile | PK = `CUSTOMER#<id>`, SK = `PROFILE` |
-| AP-03 | `GetItem` — fetch single card application | PK = `CUSTOMER#<id>`, SK = `APPLICATION#<app_id>` |
-| AP-04 | `Query` — list all applications for a customer | PK = `CUSTOMER#<id>`, `begins_with(SK, "APPLICATION#")` |
-| AP-05 | `Query GSI1` — credit-officer queue by status, chronological | GSI1PK = `STATUS#UNDER_REVIEW`, `ScanIndexForward = true` |
+| ID    | Operation                                                      | Key condition                                                                                   |
+| ----- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| AP-01 | `GetItem` — fetch customer profile                             | PK = `CUSTOMER#<id>`, SK = `PROFILE`                                                            |
+| AP-02 | `PutItem` — create/update customer profile                     | PK = `CUSTOMER#<id>`, SK = `PROFILE`                                                            |
+| AP-03 | `GetItem` — fetch single card application                      | PK = `CUSTOMER#<id>`, SK = `APPLICATION#<app_id>`                                               |
+| AP-04 | `Query` — list all applications for a customer                 | PK = `CUSTOMER#<id>`, `begins_with(SK, "APPLICATION#")`                                         |
+| AP-05 | `Query GSI1` — credit-officer queue by status, chronological   | GSI1PK = `STATUS#UNDER_REVIEW`, `ScanIndexForward = true`                                       |
 | AP-06 | `UpdateItem` — approve/reject application with optimistic lock | PK = `CUSTOMER#<id>`, SK = `APPLICATION#<app_id>`, `ConditionExpression: Status = UNDER_REVIEW` |
 
 ---

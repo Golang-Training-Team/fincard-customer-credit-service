@@ -2,26 +2,43 @@ package main
 
 import (
 	"context"
-	"log"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
 func main() {
+	if err := run(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	// 1. Detect environment (default: local).
+	env := os.Getenv("ENV")
+	if env == "" {
+		env = "local"
+	}
+
+	// 2. Resolve config path: explicit override > env-based fallback.
 	configPath := os.Getenv("APP_CONFIG_PATH")
 	if configPath == "" {
-		configPath = "config/settings.cfg"
+		configPath = fmt.Sprintf("config/%s/settings.cfg", env)
 	}
 
 	appConfig, err := config.LoadAppConfig(configPath)
 	if err != nil {
-		log.Fatal(err)
+		logger.ErrorContext(context.Background(), "failed to load app config", "error", err, "path", configPath)
+		return err
 	}
 	envConfig := config.LoadEnvConfig(appConfig.RawSettings())
 
@@ -30,7 +47,8 @@ func main() {
 		Output: os.Stdout,
 	})
 	if err != nil {
-		log.Fatal(err)
+		logger.ErrorContext(context.Background(), "failed to initialize logger", "error", err)
+		return err
 	}
 
 	logger.SetDefault(commonLogger)
@@ -38,9 +56,29 @@ func main() {
 	httpClient := httpclient.NewHTTPClient(appConfig.AppName)
 	_ = httpClient
 
-	logger.InfoContext(context.Background(), "starting %s on %s in %s environment", appConfig.AppName, appConfig.AppAddr, envConfig.Env)
-
-	if err := http.ListenAndServe(appConfig.AppAddr, internal.NewRouter()); err != nil {
-		logger.ErrorContext(context.Background(), "failed to start server: %v", err)
+	// 3. Initialize DynamoDB client for readiness probe.
+	dbClient, err := store.NewClient(context.Background(), envConfig)
+	if err != nil {
+		logger.ErrorContext(context.Background(), "failed to create DynamoDB client", "error", err)
+		return err
 	}
+
+	// 4. Build router with health handler.
+	healthHandler := handler.NewHealthHandler(dbClient)
+	router := internal.NewRouter(healthHandler)
+
+	// 5. Start HTTP server with slowloris protection.
+	srv := &http.Server{
+		Addr:              appConfig.AppAddr,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	logger.InfoContext(context.Background(), "starting service", "app", appConfig.AppName, "addr", appConfig.AppAddr, "env", envConfig.Env)
+
+	if err := srv.ListenAndServe(); err != nil {
+		logger.ErrorContext(context.Background(), "failed to start server", "error", err)
+		return err
+	}
+	return nil
 }

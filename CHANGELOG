@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.1] - 2026-08-25
+
+### Changed
+
+- Moved DynamoDB client from `internal/store/dynamodb/` to `internal/store/` (package renamed from `dynamodb` to `store`).
+
 ## [0.7.0] - 2026-08-24
 
 ### Added
