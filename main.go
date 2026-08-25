@@ -12,7 +12,7 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store/dynamodb"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
@@ -57,7 +57,7 @@ func run() error {
 	_ = httpClient
 
 	// 3. Initialize DynamoDB client for readiness probe.
-	dbClient, err := dynamodb.NewClient(context.Background(), envConfig)
+	dbClient, err := store.NewClient(context.Background(), envConfig)
 	if err != nil {
 		logger.ErrorContext(context.Background(), "failed to create DynamoDB client", "error", err)
 		return err

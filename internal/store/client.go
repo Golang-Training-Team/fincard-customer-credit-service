@@ -1,4 +1,4 @@
-package dynamodb
+package store
 
 import (
 	"context"
