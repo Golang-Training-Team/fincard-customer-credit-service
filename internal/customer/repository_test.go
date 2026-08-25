@@ -7,7 +7,14 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
+
+const repositoryTestTableName = "customer-profiles-test"
 
 func TestInMemoryProfileRepositoryContract(t *testing.T) {
 	testProfileRepositoryContract(t, func() ProfileRepository {
@@ -89,4 +96,294 @@ func repositoryTestProfile(customerID string) Profile {
 		CreatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 		UpdatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 	}
+}
+
+type mockDynamoDBClient struct {
+	putItem func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error)
+	getItem func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error)
+}
+
+func (client *mockDynamoDBClient) PutItem(
+	ctx context.Context,
+	input *dynamodb.PutItemInput,
+	_ ...func(*dynamodb.Options),
+) (*dynamodb.PutItemOutput, error) {
+	if client.putItem == nil {
+		return &dynamodb.PutItemOutput{}, nil
+	}
+	return client.putItem(ctx, input)
+}
+
+func (client *mockDynamoDBClient) GetItem(
+	ctx context.Context,
+	input *dynamodb.GetItemInput,
+	_ ...func(*dynamodb.Options),
+) (*dynamodb.GetItemOutput, error) {
+	if client.getItem == nil {
+		return &dynamodb.GetItemOutput{}, nil
+	}
+	return client.getItem(ctx, input)
+}
+
+func TestDynamoDBProfileRepositoryCreate(t *testing.T) {
+	type contextKey string
+	const requestKey contextKey = "request"
+
+	profile := repositoryTestProfile("customer-1")
+	ctx := context.WithValue(context.Background(), requestKey, "request-1")
+	var capturedInput *dynamodb.PutItemInput
+	client := &mockDynamoDBClient{
+		putItem: func(gotCtx context.Context, input *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error) {
+			if got := gotCtx.Value(requestKey); got != "request-1" {
+				t.Errorf("PutItem context value = %v, want request-1", got)
+			}
+			capturedInput = input
+			return &dynamodb.PutItemOutput{}, nil
+		},
+	}
+
+	repository := NewDynamoDBProfileRepository(client, repositoryTestTableName)
+	if err := repository.Create(ctx, profile); err != nil {
+		t.Fatalf("Create() unexpected error: %v", err)
+	}
+
+	if capturedInput == nil {
+		t.Fatal("Create() did not call PutItem")
+	}
+	if got := aws.ToString(capturedInput.TableName); got != repositoryTestTableName {
+		t.Errorf("PutItem table name = %q, want %q", got, repositoryTestTableName)
+	}
+	if got := aws.ToString(capturedInput.ConditionExpression); got != "attribute_not_exists(PK)" {
+		t.Errorf("PutItem condition = %q, want attribute_not_exists(PK)", got)
+	}
+
+	assertStoredProfileItem(t, capturedInput.Item, profile)
+}
+
+func TestDynamoDBProfileRepositoryCreateTranslatesConditionalFailure(t *testing.T) {
+	client := &mockDynamoDBClient{
+		putItem: func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error) {
+			return nil, fmt.Errorf("wrapped SDK error: %w", &dynamodbtypes.ConditionalCheckFailedException{})
+		},
+	}
+
+	err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+		Create(context.Background(), repositoryTestProfile("duplicate-customer"))
+
+	if !errors.Is(err, ErrProfileAlreadyExists) {
+		t.Fatalf("Create() error = %v, want ErrProfileAlreadyExists", err)
+	}
+	if errors.Is(err, ErrProfilePersistence) {
+		t.Fatalf("Create() error = %v, must not match ErrProfilePersistence", err)
+	}
+}
+
+func TestDynamoDBProfileRepositoryCreateTranslatesPersistenceFailure(t *testing.T) {
+	upstreamErr := errors.New("DynamoDB unavailable")
+	client := &mockDynamoDBClient{
+		putItem: func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error) {
+			return nil, upstreamErr
+		},
+	}
+
+	err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+		Create(context.Background(), repositoryTestProfile("customer-1"))
+
+	assertPersistenceError(t, err, upstreamErr)
+	if errors.Is(err, ErrProfileAlreadyExists) {
+		t.Fatalf("Create() error = %v, must not match ErrProfileAlreadyExists", err)
+	}
+}
+
+func TestDynamoDBProfileRepositoryGetByCustomerID(t *testing.T) {
+	profile := repositoryTestProfile("customer-1")
+	item, err := attributevalue.MarshalMap(profileToItem(profile))
+	if err != nil {
+		t.Fatalf("MarshalMap() unexpected error: %v", err)
+	}
+
+	var capturedInput *dynamodb.GetItemInput
+	client := &mockDynamoDBClient{
+		getItem: func(_ context.Context, input *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error) {
+			capturedInput = input
+			return &dynamodb.GetItemOutput{Item: item}, nil
+		},
+	}
+
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+		GetByCustomerID(context.Background(), profile.CustomerID)
+	if err != nil {
+		t.Fatalf("GetByCustomerID() unexpected error: %v", err)
+	}
+	if !reflect.DeepEqual(got, profile) {
+		t.Fatalf("GetByCustomerID() = %#v, want %#v", got, profile)
+	}
+
+	assertGetItemInput(t, capturedInput, profile.CustomerID)
+}
+
+func TestDynamoDBProfileRepositoryGetByCustomerIDNotFound(t *testing.T) {
+	client := &mockDynamoDBClient{
+		getItem: func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error) {
+			return &dynamodb.GetItemOutput{}, nil
+		},
+	}
+
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+		GetByCustomerID(context.Background(), "missing-customer")
+
+	if !errors.Is(err, ErrProfileNotFound) {
+		t.Fatalf("GetByCustomerID() error = %v, want ErrProfileNotFound", err)
+	}
+	if errors.Is(err, ErrProfilePersistence) {
+		t.Fatalf("GetByCustomerID() error = %v, must not match ErrProfilePersistence", err)
+	}
+	if got != (Profile{}) {
+		t.Fatalf("GetByCustomerID() profile = %#v, want zero value", got)
+	}
+}
+
+func TestDynamoDBProfileRepositoryGetByCustomerIDTranslatesClientFailure(t *testing.T) {
+	upstreamErr := errors.New("DynamoDB unavailable")
+	client := &mockDynamoDBClient{
+		getItem: func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error) {
+			return nil, upstreamErr
+		},
+	}
+
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+		GetByCustomerID(context.Background(), "customer-1")
+
+	assertPersistenceError(t, err, upstreamErr)
+	if got != (Profile{}) {
+		t.Fatalf("GetByCustomerID() profile = %#v, want zero value", got)
+	}
+}
+
+func TestDynamoDBProfileRepositoryGetByCustomerIDRejectsInvalidAttributeType(t *testing.T) {
+	item := marshalRepositoryTestItem(t, validCustomerProfileItem())
+	item["MonthlyIncome"] = &dynamodbtypes.AttributeValueMemberS{Value: "not-a-number"}
+	client := &mockDynamoDBClient{
+		getItem: func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error) {
+			return &dynamodb.GetItemOutput{Item: item}, nil
+		},
+	}
+
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+		GetByCustomerID(context.Background(), "usr_abc123xyz")
+
+	if !errors.Is(err, ErrProfilePersistence) {
+		t.Fatalf("GetByCustomerID() error = %v, want ErrProfilePersistence", err)
+	}
+	if got != (Profile{}) {
+		t.Fatalf("GetByCustomerID() profile = %#v, want zero value", got)
+	}
+}
+
+func TestDynamoDBProfileRepositoryGetByCustomerIDRejectsMalformedItem(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*customerProfileItem)
+	}{
+		{name: "partition key mismatch", mutate: func(item *customerProfileItem) {
+			item.PK = "CUSTOMER#another-customer"
+		}},
+		{name: "invalid timestamp", mutate: func(item *customerProfileItem) {
+			item.CreatedAt = "not-a-timestamp"
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			item := validCustomerProfileItem()
+			tt.mutate(&item)
+			client := &mockDynamoDBClient{
+				getItem: func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error) {
+					return &dynamodb.GetItemOutput{Item: marshalRepositoryTestItem(t, item)}, nil
+				},
+			}
+
+			got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+				GetByCustomerID(context.Background(), "usr_abc123xyz")
+
+			if !errors.Is(err, ErrProfilePersistence) {
+				t.Fatalf("GetByCustomerID() error = %v, want ErrProfilePersistence", err)
+			}
+			if got != (Profile{}) {
+				t.Fatalf("GetByCustomerID() profile = %#v, want zero value", got)
+			}
+		})
+	}
+}
+
+func assertStoredProfileItem(t *testing.T, got map[string]dynamodbtypes.AttributeValue, profile Profile) {
+	t.Helper()
+
+	want, err := attributevalue.MarshalMap(profileToItem(profile))
+	if err != nil {
+		t.Fatalf("MarshalMap() unexpected error: %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("PutItem item = %#v, want %#v", got, want)
+	}
+	if len(got) != 10 {
+		t.Errorf("PutItem wrote %d attributes, want exactly 10", len(got))
+	}
+	if _, exists := got["GSI1PK"]; exists {
+		t.Error("PutItem item must not contain GSI1PK")
+	}
+	if _, exists := got["GSI1SK"]; exists {
+		t.Error("PutItem item must not contain GSI1SK")
+	}
+
+	assertStringAttribute(t, got, "PK", customerProfilePartitionKey(profile.CustomerID))
+	assertStringAttribute(t, got, "SK", customerProfileSortKey)
+	assertStringAttribute(t, got, "CreatedAt", profile.CreatedAt.UTC().Format(time.RFC3339Nano))
+	assertStringAttribute(t, got, "UpdatedAt", profile.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	income, ok := got["MonthlyIncome"].(*dynamodbtypes.AttributeValueMemberN)
+	if !ok || income.Value != "15000000" {
+		t.Errorf("MonthlyIncome = %#v, want DynamoDB number 15000000", got["MonthlyIncome"])
+	}
+}
+
+func assertStringAttribute(t *testing.T, item map[string]dynamodbtypes.AttributeValue, name, want string) {
+	t.Helper()
+	value, ok := item[name].(*dynamodbtypes.AttributeValueMemberS)
+	if !ok || value.Value != want {
+		t.Errorf("%s = %#v, want DynamoDB string %q", name, item[name], want)
+	}
+}
+
+func assertGetItemInput(t *testing.T, input *dynamodb.GetItemInput, customerID string) {
+	t.Helper()
+	if input == nil {
+		t.Fatal("GetByCustomerID() did not call GetItem")
+	}
+	if got := aws.ToString(input.TableName); got != repositoryTestTableName {
+		t.Errorf("GetItem table name = %q, want %q", got, repositoryTestTableName)
+	}
+	if len(input.Key) != 2 {
+		t.Errorf("GetItem key has %d attributes, want exactly 2", len(input.Key))
+	}
+	assertStringAttribute(t, input.Key, "PK", customerProfilePartitionKey(customerID))
+	assertStringAttribute(t, input.Key, "SK", customerProfileSortKey)
+}
+
+func assertPersistenceError(t *testing.T, err, cause error) {
+	t.Helper()
+	if !errors.Is(err, ErrProfilePersistence) {
+		t.Fatalf("error = %v, want ErrProfilePersistence", err)
+	}
+	if !errors.Is(err, cause) {
+		t.Fatalf("error = %v, want preserved cause %v", err, cause)
+	}
+}
+
+func marshalRepositoryTestItem(t *testing.T, item customerProfileItem) map[string]dynamodbtypes.AttributeValue {
+	t.Helper()
+	result, err := attributevalue.MarshalMap(item)
+	if err != nil {
+		t.Fatalf("MarshalMap() unexpected error: %v", err)
+	}
+	return result
 }
