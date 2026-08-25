@@ -5,6 +5,7 @@ CI_IMAGE ?= fincard-ci-runner:1.25
 
 # Shared Docker execution wrapper with SSH, Git config, and host-level Go caches
 DOCKER_RUN = docker run --rm \
+ --user $(shell id -u):$(shell id -g) \
 	-v "$(PWD):/app" \
 	-v "$(HOME)/.ssh:/root/.ssh:ro" \
 	-v "$(HOME)/.gitconfig:/root/.gitconfig:ro" \
