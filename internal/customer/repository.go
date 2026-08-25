@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -49,6 +50,7 @@ func NewDynamoDBProfileRepository(client DynamoDBClient, tableName string) *Dyna
 func (repository *DynamoDBProfileRepository) Create(ctx context.Context, profile Profile) error {
 	item, err := attributevalue.MarshalMap(profileToItem(profile))
 	if err != nil {
+		logger.ErrorContext(ctx, "failed to marshal customer profile item", "customer_id", profile.CustomerID, "error", err)
 		return profilePersistenceError("create", profile.CustomerID, "marshal item", err)
 	}
 
@@ -63,9 +65,11 @@ func (repository *DynamoDBProfileRepository) Create(ctx context.Context, profile
 
 	var conditionalCheckFailed *dynamodbtypes.ConditionalCheckFailedException
 	if errors.As(err, &conditionalCheckFailed) {
+		logger.WarnContext(ctx, "customer profile already exists", "customer_id", profile.CustomerID)
 		return fmt.Errorf("create profile %q: %w", profile.CustomerID, ErrProfileAlreadyExists)
 	}
 
+	logger.ErrorContext(ctx, "failed to put customer profile item", "customer_id", profile.CustomerID, "error", err)
 	return profilePersistenceError("create", profile.CustomerID, "put item", err)
 }
 
@@ -79,22 +83,27 @@ func (repository *DynamoDBProfileRepository) GetByCustomerID(ctx context.Context
 		},
 	})
 	if err != nil {
+		logger.ErrorContext(ctx, "failed to get customer profile item", "customer_id", customerID, "error", err)
 		return Profile{}, profilePersistenceError("get", customerID, "get item", err)
 	}
 	if output == nil {
+		logger.ErrorContext(ctx, "DynamoDB returned nil customer profile output", "customer_id", customerID)
 		return Profile{}, fmt.Errorf("get profile %q: %w: DynamoDB returned nil output", customerID, ErrProfilePersistence)
 	}
 	if len(output.Item) == 0 {
+		logger.WarnContext(ctx, "customer profile not found", "customer_id", customerID)
 		return Profile{}, fmt.Errorf("get profile %q: %w", customerID, ErrProfileNotFound)
 	}
 
 	var item customerProfileItem
 	if err := attributevalue.UnmarshalMap(output.Item, &item); err != nil {
+		logger.ErrorContext(ctx, "failed to unmarshal customer profile item", "customer_id", customerID, "error", err)
 		return Profile{}, profilePersistenceError("get", customerID, "unmarshal item", err)
 	}
 
 	profile, err := itemToProfile(item)
 	if err != nil {
+		logger.ErrorContext(ctx, "failed to map customer profile item", "customer_id", customerID, "error", err)
 		return Profile{}, profilePersistenceError("get", customerID, "map item", err)
 	}
 
