@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/middleware"
+	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -13,7 +13,9 @@ import (
 func NewRouter(health *handler.HealthHandler) http.Handler {
 	r := gin.New()
 
-	r.Use(middleware.Correlation(), middleware.RequestSource(), middleware.RequestLogger())
+	r.Use(middleware.Recovery())
+	r.Use(middleware.Tracing())
+	r.Use(middleware.RequestLogger())
 
 	r.GET("/health", health.Liveness)
 	r.GET("/ready", health.Readiness)
