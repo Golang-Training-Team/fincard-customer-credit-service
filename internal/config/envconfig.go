@@ -4,6 +4,7 @@ import (
 	"os"
 )
 
+// EnvConfig represents the environment configuration.
 type EnvConfig struct {
 	Env              string
 	AwsRegion        string
@@ -11,6 +12,7 @@ type EnvConfig struct {
 	DynamoDBEndpoint string // Service-specific override; falls back to AwsEndpoint
 }
 
+// LoadEnvConfig loads the EnvConfig from the provided map.
 func LoadEnvConfig(cfg map[string]string) EnvConfig {
 	env := getEnv("ENV", cfg["CONFIG"])
 	if env == "" {

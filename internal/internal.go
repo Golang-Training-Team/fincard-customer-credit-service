@@ -1,3 +1,4 @@
+// Package internal provides the internal router for the application.
 package internal
 
 import (

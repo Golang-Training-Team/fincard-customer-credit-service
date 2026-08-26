@@ -1,3 +1,4 @@
+// Package store provides data persistence clients.
 package store
 
 import (

@@ -20,8 +20,12 @@ type ProfileRepository interface {
 
 // DynamoDBClient contains the DynamoDB operations required by the profile repository.
 type DynamoDBClient interface {
-	PutItem(ctx context.Context, params *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
-	GetItem(ctx context.Context, params *dynamodb.GetItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
+	PutItem(
+		ctx context.Context, params *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options),
+	) (*dynamodb.PutItemOutput, error)
+	GetItem(
+		ctx context.Context, params *dynamodb.GetItemInput, optFns ...func(*dynamodb.Options),
+	) (*dynamodb.GetItemOutput, error)
 }
 
 // DynamoDBProfileRepository stores customer profiles in a DynamoDB single table.
@@ -65,7 +69,8 @@ func (repository *DynamoDBProfileRepository) CreateCustomerProfile(ctx context.C
 }
 
 // GetProfileByCustomerID retrieves a customer profile by its customer ID.
-func (repository *DynamoDBProfileRepository) GetProfileByCustomerID(ctx context.Context, customerID string) (Profile, error) {
+func (repository *DynamoDBProfileRepository) GetProfileByCustomerID(
+	ctx context.Context, customerID string) (Profile, error) {
 	output, err := repository.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(repository.tableName),
 		Key: map[string]dynamodbtypes.AttributeValue{
