@@ -5,19 +5,37 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
+	"github.com/Golang-Training-Team/pkg/common/constant"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
 // mockDB implements handler.DynamoDBPinger for router-level tests.
 type mockDB struct {
 	err error
+}
+
+type mockProfileCreator struct {
+	calls int
+}
+
+func (creator *mockProfileCreator) CreateProfile(_ context.Context, input customer.CreateProfileInput) (customer.Profile, error) {
+	creator.calls++
+	return customer.Profile{
+		CustomerID: input.CustomerID,
+		FullName:   input.FullName,
+		NationalID: input.NationalID,
+		CreatedAt:  time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
+	}, nil
 }
 
 func (m *mockDB) ListTables(_ context.Context, _ *dynamodb.ListTablesInput, _ ...func(*dynamodb.Options)) (*dynamodb.ListTablesOutput, error) {
@@ -29,7 +47,7 @@ func (m *mockDB) ListTables(_ context.Context, _ *dynamodb.ListTablesInput, _ ..
 
 func newTestRouter(db handler.DynamoDBPinger) http.Handler {
 	gin.SetMode(gin.TestMode)
-	return internal.NewRouter(handler.NewHealthHandler(db))
+	return internal.NewRouter(handler.NewHealthHandler(db), customer.NewHandler(&mockProfileCreator{}))
 }
 
 func TestRouter_HealthRegistered(t *testing.T) {
@@ -112,4 +130,61 @@ func TestRouter_MiddlewareExecutesOnProbes(t *testing.T) {
 			t.Fatalf("expected 200 through full middleware chain, got %d", rec.Code)
 		}
 	})
+}
+
+func TestRouter_CustomerCreateAuthorization(t *testing.T) {
+	creator := &mockProfileCreator{}
+	gin.SetMode(gin.TestMode)
+	router := internal.NewRouter(handler.NewHealthHandler(&mockDB{}), customer.NewHandler(creator))
+
+	tests := []struct {
+		name       string
+		userID     string
+		roles      string
+		wantStatus int
+		wantCalls  int
+	}{
+		{name: "missing identity", roles: constant.RoleCustomer, wantStatus: http.StatusUnauthorized},
+		{name: "missing role", userID: "customer-1", wantStatus: http.StatusForbidden},
+		{name: "wrong role", userID: "customer-1", roles: constant.RoleCreditOfficer, wantStatus: http.StatusForbidden},
+		{name: "customer role", userID: "customer-1", roles: constant.RoleCustomer, wantStatus: http.StatusCreated, wantCalls: 1},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			creator.calls = 0
+			request := httptest.NewRequest(http.MethodPost, "/v1/customers", strings.NewReader(
+				`{"full_name":"Nguyen Van A","phone_number":"+84901234567","national_id":"012345678901","date_of_birth":"1995-01-01","monthly_income":15000000}`,
+			))
+			request.Header.Set("Content-Type", "application/json")
+			if test.userID != "" {
+				request.Header.Set(constant.UserIDHeader, test.userID)
+			}
+			if test.roles != "" {
+				request.Header.Set(constant.UserRolesHeader, test.roles)
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
+			}
+			if creator.calls != test.wantCalls {
+				t.Fatalf("creator calls = %d, want %d", creator.calls, test.wantCalls)
+			}
+		})
+	}
+}
+
+func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
+	router := newTestRouter(&mockDB{})
+	request := httptest.NewRequest(http.MethodPost, "/v1/card-applications", nil)
+	request.Header.Set(constant.UserIDHeader, "customer-1")
+	request.Header.Set(constant.UserRolesHeader, constant.RoleCustomer)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	}
 }

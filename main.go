@@ -10,6 +10,7 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store"
@@ -52,6 +53,10 @@ func run() error {
 	}
 
 	logger.SetDefault(commonLogger)
+	if err := validateEnvConfig(envConfig); err != nil {
+		logger.ErrorContext(context.Background(), "invalid environment config", "error", err)
+		return err
+	}
 
 	httpClient := httpclient.NewHTTPClient(appConfig.AppName)
 	_ = httpClient
@@ -63,9 +68,12 @@ func run() error {
 		return err
 	}
 
-	// 4. Build router with health handler.
+	// 4. Build application dependencies and router.
 	healthHandler := handler.NewHealthHandler(dbClient)
-	router := internal.NewRouter(healthHandler)
+	profileRepository := customer.NewDynamoDBProfileRepository(dbClient, envConfig.DynamoDBTable)
+	profileService := customer.NewService(profileRepository)
+	customerHandler := customer.NewHandler(profileService)
+	router := internal.NewRouter(healthHandler, customerHandler)
 
 	// 5. Start HTTP server with slowloris protection.
 	srv := &http.Server{
@@ -79,6 +87,13 @@ func run() error {
 	if err := srv.ListenAndServe(); err != nil {
 		logger.ErrorContext(context.Background(), "failed to start server", "error", err)
 		return err
+	}
+	return nil
+}
+
+func validateEnvConfig(envConfig config.EnvConfig) error {
+	if envConfig.DynamoDBTable == "" {
+		return fmt.Errorf("DYNAMODB_TABLE is required")
 	}
 	return nil
 }

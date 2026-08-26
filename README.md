@@ -4,6 +4,8 @@ A RESTful HTTP service written in Go (Go 1.25+) for managing customer credit pro
 
 Inbound middleware (recovery, tracing, request logging) is provided by the shared [`pkg`](../pkg) module. Only the outbound HTTP tracing transport remains service-local.
 
+The canonical HTTP contract is [`swagger.yaml`](swagger.yaml). Every registered Gin route must have a matching path and method in that specification.
+
 ---
 
 ## Structure
@@ -49,6 +51,7 @@ fincard-customer-credit-service/
 ├── Dockerfile                 # Multi-stage Docker build definition
 ├── Makefile                   # Build, test, lint, containerize, and deploy commands
 ├── VERSION                    # Service semantic version
+├── swagger.yaml               # Canonical OpenAPI contract
 ├── go.mod                     # Go module definition
 ├── main.go                    # Application entry point
 ```
@@ -61,6 +64,7 @@ fincard-customer-credit-service/
 | :---------- | :-------- | :--------------------------------------------- | :----------- | :--------------------------------------- | :---------------------------------------- |
 | `GET`       | `/health` | Liveness probe — returns `200` unconditionally | N/A          | `200 {"status":"UP"}`                    | N/A                                       |
 | `GET`       | `/ready`  | Readiness probe — pings DynamoDB (3 s timeout) | N/A          | `200 {"status":"READY","database":"UP"}` | `503 {"status":"DOWN","database":"DOWN"}` |
+| `POST`      | `/v1/customers` | Register the authenticated customer's KYC profile | Customer KYC JSON | `201` customer creation response | `400`, `401`, `403`, `409`, `500` |
 
 ---
 
@@ -127,6 +131,29 @@ Once LocalStack is running, the service connects to it via `AWS_ENDPOINT` config
 ---
 
 ## Example Requests
+
+Protected routes receive identity from API Gateway through `X-User-Id` and `X-User-Roles`. The customer ID is never accepted from a request body.
+
+### Register a Customer Profile
+
+```bash
+curl -X POST http://localhost:8080/v1/customers \
+  -H "Content-Type: application/json" \
+  -H "X-User-Id: usr_abc123xyz" \
+  -H "X-User-Roles: customer" \
+  -d '{"full_name":"Nguyen Van A","phone_number":"+84901234567","national_id":"012345678901","date_of_birth":"1995-01-01","monthly_income":15000000}'
+```
+
+**Response (`201 Created`):**
+
+```json
+{
+  "customer_id": "usr_abc123xyz",
+  "full_name": "Nguyen Van A",
+  "national_id": "012345678901",
+  "created_at": "2026-08-17T08:00:00Z"
+}
+```
 
 ### 1. Health Check (Liveness)
 
