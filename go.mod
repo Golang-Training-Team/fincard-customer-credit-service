@@ -3,7 +3,7 @@ module github.com/Golang-Training-Team/fincard-customer-credit-service
 go 1.25.0
 
 require (
-	github.com/Golang-Training-Team/pkg v0.0.0-20260818101859-198a43f9dbea
+	github.com/Golang-Training-Team/pkg v0.0.0-20260824032022-81ddb1aa164c
 	github.com/aws/aws-sdk-go-v2 v1.43.6
 	github.com/aws/aws-sdk-go-v2/config v1.32.37
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.36
@@ -55,5 +55,3 @@ require (
 	golang.org/x/text v0.34.0 // indirect
 	google.golang.org/protobuf v1.36.10 // indirect
 )
-
-replace github.com/Golang-Training-Team/pkg => ../pkg
