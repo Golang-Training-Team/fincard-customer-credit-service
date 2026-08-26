@@ -1,6 +1,6 @@
 # Fincard Customer Credit Service
 
-A RESTful HTTP service written in Go (Go 1.25+) for managing customer credit profiles within the Fincard ecosystem. The service features configuration loading, HTTP routing, a customer profile domain model and repository abstraction prepared for DynamoDB adapter integration, containerized deployment with Docker, CloudFormation templates for AWS infrastructure, and Buildkite CI/CD pipelines.
+A RESTful HTTP service written in Go (Go 1.25+) for managing customer credit profiles within the Fincard ecosystem. The service features configuration loading, HTTP routing, a customer profile domain model with a DynamoDB repository adapter, containerized deployment with Docker, CloudFormation templates for AWS infrastructure, and Buildkite CI/CD pipelines.
 
 Inbound middleware (recovery, tracing, request logging) is provided by the shared [`pkg`](../pkg) module. Only the outbound HTTP tracing transport remains service-local.
 
@@ -32,7 +32,7 @@ fincard-customer-credit-service/
 │   │   ├── entity.go          # Customer profile domain entity
 │   │   ├── mapping.go         # DynamoDB item and key mapping
 │   │   ├── mapping_test.go    # Customer profile mapping unit tests
-│   │   └── repository.go      # Customer profile repository contract
+│   │   └── repository.go      # Customer profile repository contract and DynamoDB adapter
 │   ├── handler/
 │   │   ├── health_handler.go  # Health check handler (liveness & readiness)
 │   │   └── health_handler_test.go

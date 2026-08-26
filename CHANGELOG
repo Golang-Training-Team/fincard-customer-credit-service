@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.0] - 2026-08-26
+
+### Added
+
+- AWS SDK v2 DynamoDB Customer Profile repository adapter using conditional `PutItem` and keyed `GetItem` operations.
+- Repository-level persistence error classification for duplicate, missing, and unexpected storage failures.
+- Unit tests covering DynamoDB request construction, sparse GSI behavior, mapping, and error translation.
+
 ## [0.9.0] - 2026-08-26
 
 ### Changed
