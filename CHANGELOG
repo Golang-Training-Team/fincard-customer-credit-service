@@ -2,13 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.9.0] - 2026-08-26
+## [0.10.0] - 2026-08-26
 
 ### Added
 
 - AWS SDK v2 DynamoDB Customer Profile repository adapter using conditional `PutItem` and keyed `GetItem` operations.
 - Repository-level persistence error classification for duplicate, missing, and unexpected storage failures.
 - Unit tests covering DynamoDB request construction, sparse GSI behavior, mapping, and error translation.
+
+## [0.9.0] - 2026-08-26
+
+### Changed
+
+- Migrated inbound Gin middleware (correlation, request source, request logger) to shared `pkg/common/middleware` package.
+- Router middleware chain is now `Recovery()` → `Tracing()` → `RequestLogger()` from the shared package.
+- Removed duplicate local middleware files (`correlation.go`, `request_source.go`, `request_logger.go` and their tests) from `internal/middleware/`.
+- Retained `transport.go` in `internal/middleware/` as the outbound HTTP round-tripper is service-specific.
 
 ## [0.8.0] - 2026-08-25
 
