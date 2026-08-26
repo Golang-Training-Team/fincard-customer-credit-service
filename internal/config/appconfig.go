@@ -1,3 +1,4 @@
+// Package config handles the loading of configuration for the application.
 package config
 
 import (
@@ -9,12 +10,14 @@ import (
 	"strings"
 )
 
+// AppConfig represents the application configuration.
 type AppConfig struct {
 	AppName     string
 	AppAddr     string
 	rawSettings map[string]string
 }
 
+// LoadAppConfig loads the AppConfig from the specified file path.
 func LoadAppConfig(path string) (AppConfig, error) {
 	values := make(map[string]string)
 

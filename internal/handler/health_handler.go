@@ -1,3 +1,4 @@
+// Package handler contains HTTP handlers for the service.
 package handler
 
 import (

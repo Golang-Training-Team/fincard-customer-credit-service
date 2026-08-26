@@ -1,3 +1,4 @@
+// Package middleware provides HTTP middlewares and transports.
 package middleware
 
 import (
@@ -6,11 +7,13 @@ import (
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
+// TracingTransport is an http.RoundTripper that adds tracing to requests.
 type TracingTransport struct {
 	ServiceName string
 	Base        http.RoundTripper
 }
 
+// RoundTrip executes a single HTTP transaction.
 func (t *TracingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	base := t.Base
 	if base == nil {
