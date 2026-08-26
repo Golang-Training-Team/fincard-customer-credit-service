@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0] - 2026-08-25
+
+### Added
+
+- Integrated shared `pkg` RBAC middleware to protect `/v1` customer and credit officer routes.
+
 ## [0.7.1] - 2026-08-25
 
 ### Changed
