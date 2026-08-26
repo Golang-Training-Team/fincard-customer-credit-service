@@ -2,6 +2,8 @@ version: "2"
 
 run:
   timeout: 5m
+  issues-exit-code: 1
+  tests: false
 
 linters:
   default: none
@@ -15,10 +17,20 @@ linters:
     - funlen
     - lll
     - ineffassign
+    - bodyclose
+    - misspell
 
 settings:
+  funlen:
+    lines: 120
+    statements: 80
+
+  lll:
+    line-length: 240
+
   revive:
     enable-all-rules: true
+    severity: warning
     rules:
       - name: package-comments
         disabled: true
@@ -32,13 +44,28 @@ settings:
         disabled: true
       - name: max-public-structs
         arguments: [10]
-  funlen:
-    lines: 120
-    statements: 80
-  lll:
-    line-length: 240
+
+  errcheck:
+    check-type-assertions: true
+    exclude-functions:
+      - io.Closer.Close
+      - io.ReadCloser.Close
+      - (*os.File).Close
+
+  gosec:
+    excludes:
+      - G114 # Use of net/http serve function that has no support for setting timeouts
+      - G304 # File path variable
+
+  misspell:
+    locale: US
 
 exclusions:
+  presets:
+    - comments
+    - common-false-positives
+    - legacy
+    - std-error-handling
   rules:
     # ignore certain linters for go test files.
     - path: (.+)_test\.go
@@ -53,3 +80,14 @@ exclusions:
         - gocritic
         - govet
         - ineffassign
+
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      simplify: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
