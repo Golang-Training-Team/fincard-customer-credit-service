@@ -12,7 +12,9 @@ import (
 func RegisterRoutes(v1 *gin.RouterGroup) {
 	customerGroup := v1.Group("", shareMiddleware.RequireRoles(constant.RoleCustomer))
 
-	customerGroup.POST("/card-applications", func(c *gin.Context) { c.JSON(http.StatusCreated, gin.H{"status": "created"}) })
+	customerGroup.POST("/card-applications", func(c *gin.Context) {
+		c.JSON(http.StatusCreated, gin.H{"status": "created"})
+	})
 
 	officerGroup := v1.Group("/card-applications/:id", shareMiddleware.RequireRoles(constant.RoleCreditOfficer))
 

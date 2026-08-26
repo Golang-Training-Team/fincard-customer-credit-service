@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -64,11 +65,13 @@ func (a AppConfig) RawSettings() map[string]string {
 }
 
 func readConfigFile(path string) (map[string]string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("open config: %w", err)
 	}
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	values := map[string]string{}
 	scanner := bufio.NewScanner(file)
