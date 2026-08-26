@@ -2,6 +2,8 @@
 
 A RESTful HTTP service written in Go (Go 1.25+) for managing customer credit profiles within the Fincard ecosystem. The service features configuration loading, HTTP routing, a customer profile domain model and repository abstraction prepared for DynamoDB adapter integration, containerized deployment with Docker, CloudFormation templates for AWS infrastructure, and Buildkite CI/CD pipelines.
 
+Inbound middleware (recovery, tracing, request logging) is provided by the shared [`pkg`](../pkg) module. Only the outbound HTTP tracing transport remains service-local.
+
 ---
 
 ## Structure
