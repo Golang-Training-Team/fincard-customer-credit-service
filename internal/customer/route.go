@@ -11,4 +11,5 @@ func RegisterRoutes(v1 *gin.RouterGroup, handler *Handler) {
 	g := v1.Group("", middleware.RequireRoles(constant.RoleCustomer))
 
 	g.POST("/customers", handler.CreateCustomerProfile)
+	g.GET("/customers/me", handler.GetCustomerProfile)
 }

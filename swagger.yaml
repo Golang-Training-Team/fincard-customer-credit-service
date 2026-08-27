@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FinCard Customer Credit Service API
-  version: 0.11.0
+  version: 0.12.0
   description: HTTP contract for customer profiles, health probes, and currently registered card-application routes.
 servers:
   - url: /
@@ -106,6 +106,45 @@ paths:
               example:
                 code: CONFLICT
                 message: Customer profile already exists
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/customers/me:
+    get:
+      operationId: getAuthenticatedCustomerProfile
+      summary: Retrieve the authenticated customer's KYC profile
+      description: Returns the profile whose customer ID is taken exclusively from the authenticated gateway identity context.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationID"
+        - $ref: "#/components/parameters/RequestSource"
+        - $ref: "#/components/parameters/UserID"
+        - $ref: "#/components/parameters/CustomerRoles"
+      responses:
+        "200":
+          description: Authenticated customer profile retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetCustomerProfileResponse"
+              example:
+                customer_id: usr_abc123xyz
+                full_name: Nguyen Van A
+                phone_number: "+84901234567"
+                national_id: "012345678901"
+                date_of_birth: "1995-01-01"
+                monthly_income: 15000000
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No customer profile exists for the authenticated identity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: NOT_FOUND
+                message: Customer profile not found
         "500":
           $ref: "#/components/responses/InternalError"
   /v1/card-applications:
@@ -299,6 +338,31 @@ components:
         created_at:
           type: string
           format: date-time
+    GetCustomerProfileResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - customer_id
+        - full_name
+        - phone_number
+        - national_id
+        - date_of_birth
+        - monthly_income
+      properties:
+        customer_id:
+          type: string
+        full_name:
+          type: string
+        phone_number:
+          type: string
+        national_id:
+          type: string
+        date_of_birth:
+          type: string
+          format: date
+        monthly_income:
+          type: integer
+          format: int64
     ErrorResponse:
       type: object
       required:

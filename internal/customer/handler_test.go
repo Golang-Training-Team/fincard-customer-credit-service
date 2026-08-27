@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -19,16 +20,25 @@ import (
 const validCreateCustomerJSON = `{"full_name":"Nguyen Van A","phone_number":"+84901234567","national_id":"012345678901","date_of_birth":"1995-01-01","monthly_income":15000000}`
 
 type stubProfileCreator struct {
-	input   CreateProfileInput
-	profile Profile
-	err     error
-	calls   int
+	input         CreateProfileInput
+	profile       Profile
+	err           error
+	getErr        error
+	calls         int
+	getCalls      int
+	getCustomerID string
 }
 
 func (creator *stubProfileCreator) CreateProfile(_ context.Context, input CreateProfileInput) (Profile, error) {
 	creator.calls++
 	creator.input = input
 	return creator.profile, creator.err
+}
+
+func (creator *stubProfileCreator) GetProfile(_ context.Context, customerID string) (Profile, error) {
+	creator.getCalls++
+	creator.getCustomerID = customerID
+	return creator.profile, creator.getErr
 }
 
 func TestHandlerCreateSuccess(t *testing.T) {
@@ -166,6 +176,76 @@ func TestHandlerCreateAuthorizationAndFailures(t *testing.T) {
 	})
 }
 
+func TestHandlerGetCustomerProfileSuccess(t *testing.T) {
+	service := &stubProfileCreator{profile: Profile{
+		CustomerID:    "usr_abc123xyz",
+		FullName:      "Nguyen Van A",
+		PhoneNumber:   "+84901234567",
+		NationalID:    "012345678901",
+		DateOfBirth:   "1995-01-01",
+		MonthlyIncome: 15_000_000,
+		CreatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
+		UpdatedAt:     time.Date(2026, time.August, 18, 8, 0, 0, 0, time.UTC),
+	}}
+	recorder := performGetRequest(NewHandler(service), "usr_abc123xyz")
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	if service.getCalls != 1 || service.getCustomerID != "usr_abc123xyz" {
+		t.Fatalf("service received customer ID %q in %d calls, want usr_abc123xyz in one call",
+			service.getCustomerID, service.getCalls)
+	}
+
+	var response map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	want := map[string]any{
+		"customer_id":    "usr_abc123xyz",
+		"full_name":      "Nguyen Van A",
+		"phone_number":   "+84901234567",
+		"national_id":    "012345678901",
+		"date_of_birth":  "1995-01-01",
+		"monthly_income": float64(15_000_000),
+	}
+	if !reflect.DeepEqual(response, want) {
+		t.Fatalf("response = %#v, want %#v", response, want)
+	}
+}
+
+func TestHandlerGetCustomerProfileFailures(t *testing.T) {
+	t.Run("missing context identity", func(t *testing.T) {
+		service := &stubProfileCreator{}
+		recorder := performGetRequest(NewHandler(service), "")
+
+		assertHTTPAPIError(t, recorder, http.StatusUnauthorized, string(constant.Unauthorized))
+		if service.getCalls != 0 {
+			t.Fatalf("service calls = %d, want 0", service.getCalls)
+		}
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		service := &stubProfileCreator{getErr: apperrors.NotFound("Customer profile not found")}
+		recorder := performGetRequest(NewHandler(service), "missing-customer")
+
+		assertHTTPAPIError(t, recorder, http.StatusNotFound, string(constant.NotFound))
+		if !strings.Contains(recorder.Body.String(), "Customer profile not found") {
+			t.Fatalf("not-found response = %s", recorder.Body.String())
+		}
+	})
+
+	t.Run("persistence failure", func(t *testing.T) {
+		service := &stubProfileCreator{getErr: errors.New("dynamodb endpoint secret")}
+		recorder := performGetRequest(NewHandler(service), "customer-1")
+
+		assertHTTPAPIError(t, recorder, http.StatusInternalServerError, string(constant.InternalServerError))
+		if strings.Contains(recorder.Body.String(), "dynamodb") || strings.Contains(recorder.Body.String(), "secret") {
+			t.Fatalf("response leaked persistence detail: %s", recorder.Body.String())
+		}
+	})
+}
+
 func performCreateRequest(handler *Handler, body, customerID string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
@@ -177,6 +257,19 @@ func performCreateRequest(handler *Handler, body, customerID string) *httptest.R
 	context, _ := gin.CreateTestContext(recorder)
 	context.Request = request
 	handler.CreateCustomerProfile(context)
+	return recorder
+}
+
+func performGetRequest(handler *Handler, customerID string) *httptest.ResponseRecorder {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/v1/customers/me", nil)
+	if customerID != "" {
+		request = request.WithContext(helper.WithUserID(request.Context(), customerID))
+	}
+	context, _ := gin.CreateTestContext(recorder)
+	context.Request = request
+	handler.GetCustomerProfile(context)
 	return recorder
 }
 

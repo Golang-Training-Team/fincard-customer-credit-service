@@ -25,7 +25,8 @@ type mockDB struct {
 }
 
 type mockProfileCreator struct {
-	calls int
+	calls    int
+	getCalls int
 }
 
 func (creator *mockProfileCreator) CreateProfile(_ context.Context, input customer.CreateProfileInput) (customer.Profile, error) {
@@ -35,6 +36,18 @@ func (creator *mockProfileCreator) CreateProfile(_ context.Context, input custom
 		FullName:   input.FullName,
 		NationalID: input.NationalID,
 		CreatedAt:  time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
+	}, nil
+}
+
+func (creator *mockProfileCreator) GetProfile(_ context.Context, customerID string) (customer.Profile, error) {
+	creator.getCalls++
+	return customer.Profile{
+		CustomerID:    customerID,
+		FullName:      "Nguyen Van A",
+		PhoneNumber:   "+84901234567",
+		NationalID:    "012345678901",
+		DateOfBirth:   "1995-01-01",
+		MonthlyIncome: 15_000_000,
 	}, nil
 }
 
@@ -176,15 +189,71 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 	}
 }
 
+func TestRouter_CustomerGetAuthorization(t *testing.T) {
+	service := &mockProfileCreator{}
+	gin.SetMode(gin.TestMode)
+	router := internal.NewRouter(handler.NewHealthHandler(&mockDB{}), customer.NewHandler(service))
+
+	tests := []struct {
+		name       string
+		userID     string
+		roles      string
+		wantStatus int
+		wantCalls  int
+	}{
+		{name: "missing identity", roles: constant.RoleCustomer, wantStatus: http.StatusUnauthorized},
+		{name: "missing role", userID: "usr_abc123xyz", wantStatus: http.StatusForbidden},
+		{name: "wrong role", userID: "usr_abc123xyz", roles: constant.RoleCreditOfficer, wantStatus: http.StatusForbidden},
+		{name: "customer role", userID: "usr_abc123xyz", roles: constant.RoleCustomer, wantStatus: http.StatusOK, wantCalls: 1},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service.getCalls = 0
+			request := httptest.NewRequest(http.MethodGet, "/v1/customers/me", nil)
+			if test.userID != "" {
+				request.Header.Set(constant.UserIDHeader, test.userID)
+			}
+			if test.roles != "" {
+				request.Header.Set(constant.UserRolesHeader, test.roles)
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
+			}
+			if service.getCalls != test.wantCalls {
+				t.Fatalf("getter calls = %d, want %d", service.getCalls, test.wantCalls)
+			}
+		})
+	}
+}
+
 func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 	router := newTestRouter(&mockDB{})
-	request := httptest.NewRequest(http.MethodPost, "/v1/card-applications", nil)
-	request.Header.Set(constant.UserIDHeader, "customer-1")
-	request.Header.Set(constant.UserRolesHeader, constant.RoleCustomer)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
+	tests := []struct {
+		name       string
+		path       string
+		role       string
+		wantStatus int
+	}{
+		{name: "create", path: "/v1/card-applications", role: constant.RoleCustomer, wantStatus: http.StatusCreated},
+		{name: "approve", path: "/v1/card-applications/application-1/approve", role: constant.RoleCreditOfficer, wantStatus: http.StatusOK},
+		{name: "reject", path: "/v1/card-applications/application-1/reject", role: constant.RoleCreditOfficer, wantStatus: http.StatusOK},
+	}
 
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, test.path, nil)
+			request.Header.Set(constant.UserIDHeader, "customer-1")
+			request.Header.Set(constant.UserRolesHeader, test.role)
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
+			}
+		})
 	}
 }

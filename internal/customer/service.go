@@ -22,13 +22,24 @@ type ProfileCreator interface {
 	CreateProfile(ctx context.Context, input CreateProfileInput) (Profile, error)
 }
 
+// ProfileGetter retrieves customer profiles.
+type ProfileGetter interface {
+	GetProfile(ctx context.Context, customerID string) (Profile, error)
+}
+
+// ProfileService contains the customer profile use cases required by the HTTP handler.
+type ProfileService interface {
+	ProfileCreator
+	ProfileGetter
+}
+
 // Service implements customer profile use cases.
 type Service struct {
 	repository ProfileRepository
 	now        func() time.Time
 }
 
-var _ ProfileCreator = (*Service)(nil)
+var _ ProfileService = (*Service)(nil)
 
 // NewService creates a customer profile service.
 func NewService(repository ProfileRepository) *Service {
@@ -71,4 +82,9 @@ func (service *Service) CreateProfile(ctx context.Context, input CreateProfileIn
 	}
 
 	return profile, nil
+}
+
+// GetProfile retrieves a customer profile by its authenticated customer ID.
+func (service *Service) GetProfile(ctx context.Context, customerID string) (Profile, error) {
+	return service.repository.GetProfileByCustomerID(ctx, customerID)
 }
