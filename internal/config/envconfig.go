@@ -7,9 +7,9 @@ import (
 
 // EnvConfig represents the environment configuration.
 type EnvConfig struct {
-	Env              string
-	AwsRegion        string
-	AwsEndpoint      string // Unified LocalStack/AWS endpoint for all service clients
+	Env                     string
+	AwsRegion               string
+	AwsEndpoint             string // Unified LocalStack/AWS endpoint for all service clients
 	DynamoDBEndpoint        string // Service-specific override; falls back to AwsEndpoint
 	DynamoDBTable           string
 	DynamoDBSharedDataTable string
