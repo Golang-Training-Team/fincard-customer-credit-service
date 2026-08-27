@@ -63,6 +63,7 @@ func LoadAppConfig(path string) (AppConfig, error) {
 		})
 	}
 
+
 	settings := AppConfig{
 		AppName:     values["APP_NAME"],
 		AppAddr:     values["APP_ADDR"],
