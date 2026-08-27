@@ -5,6 +5,7 @@ import (
 	"os"
 )
 
+// EnvConfig represents the environment configuration.
 type EnvConfig struct {
 	Env              string
 	AwsRegion        string
@@ -20,6 +21,7 @@ func (c EnvConfig) Validate() error {
 	return nil
 }
 
+// LoadEnvConfig loads the EnvConfig from the provided map.
 func LoadEnvConfig(cfg map[string]string) EnvConfig {
 	env := getEnv("ENV", cfg["CONFIG"])
 	if env == "" {

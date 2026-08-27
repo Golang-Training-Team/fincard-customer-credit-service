@@ -1,3 +1,4 @@
+// Package handler contains HTTP handlers for the service.
 package handler
 
 import (
@@ -12,7 +13,9 @@ import (
 
 // DynamoDBPinger is the minimal interface the readiness probe needs.
 type DynamoDBPinger interface {
-	ListTables(ctx context.Context, params *dynamodb.ListTablesInput, optFns ...func(*dynamodb.Options)) (*dynamodb.ListTablesOutput, error)
+	ListTables(
+		ctx context.Context, params *dynamodb.ListTablesInput, optFns ...func(*dynamodb.Options),
+	) (*dynamodb.ListTablesOutput, error)
 }
 
 // HealthHandler serves liveness and readiness probes.

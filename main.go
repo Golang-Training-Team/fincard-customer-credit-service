@@ -1,3 +1,4 @@
+// Package main is the entrypoint for the service.
 package main
 
 import (
@@ -82,7 +83,10 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	logger.InfoContext(context.Background(), "starting service", "app", appConfig.AppName, "addr", appConfig.AppAddr, "env", envConfig.Env)
+	logger.InfoContext(
+		context.Background(), "starting service", "app", appConfig.AppName,
+		"addr", appConfig.AppAddr, "env", envConfig.Env,
+	)
 
 	if err := srv.ListenAndServe(); err != nil {
 		logger.ErrorContext(context.Background(), "failed to start server", "error", err)

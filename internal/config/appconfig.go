@@ -1,3 +1,4 @@
+// Package config handles the loading of configuration for the application.
 package config
 
 import (
@@ -5,15 +6,18 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
+// AppConfig represents the application configuration.
 type AppConfig struct {
 	AppName     string
 	AppAddr     string
 	rawSettings map[string]string
 }
 
+// LoadAppConfig loads the AppConfig from the specified file path.
 func LoadAppConfig(path string) (AppConfig, error) {
 	values := make(map[string]string)
 
@@ -64,11 +68,13 @@ func (a AppConfig) RawSettings() map[string]string {
 }
 
 func readConfigFile(path string) (map[string]string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("open config: %w", err)
 	}
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	values := map[string]string{}
 	scanner := bufio.NewScanner(file)
