@@ -25,18 +25,7 @@ func main() {
 }
 
 func run() error {
-	// 1. Detect environment (default: local).
-	env := os.Getenv("ENV")
-	if env == "" {
-		env = "local"
-	}
-
-	// 2. Resolve config path: explicit override > env-based fallback.
-	configPath := os.Getenv("APP_CONFIG_PATH")
-	if configPath == "" {
-		configPath = fmt.Sprintf("config/%s/settings.cfg", env)
-	}
-
+	configPath := resolveConfigPath()
 	appConfig, err := config.LoadAppConfig(configPath)
 	if err != nil {
 		logger.ErrorContext(context.Background(), "failed to load app config", "error", err, "path", configPath)
@@ -93,4 +82,16 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+func resolveConfigPath() string {
+	if configPath := os.Getenv("APP_CONFIG_PATH"); configPath != "" {
+		return configPath
+	}
+
+	env := os.Getenv("ENV")
+	if env == "" {
+		env = "local"
+	}
+	return fmt.Sprintf("config/%s/settings.cfg", env)
 }

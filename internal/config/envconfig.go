@@ -14,6 +14,7 @@ type EnvConfig struct {
 	DynamoDBTable    string
 }
 
+// Validate checks that all required environment configuration values are set.
 func (c EnvConfig) Validate() error {
 	if c.DynamoDBTable == "" {
 		return fmt.Errorf("DYNAMODB_TABLE is required")
