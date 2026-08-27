@@ -53,7 +53,7 @@ func run() error {
 	}
 
 	logger.SetDefault(commonLogger)
-	if err := validateEnvConfig(envConfig); err != nil {
+	if err := envConfig.Validate(); err != nil {
 		logger.ErrorContext(context.Background(), "invalid environment config", "error", err)
 		return err
 	}
@@ -87,13 +87,6 @@ func run() error {
 	if err := srv.ListenAndServe(); err != nil {
 		logger.ErrorContext(context.Background(), "failed to start server", "error", err)
 		return err
-	}
-	return nil
-}
-
-func validateEnvConfig(envConfig config.EnvConfig) error {
-	if envConfig.DynamoDBTable == "" {
-		return fmt.Errorf("DYNAMODB_TABLE is required")
 	}
 	return nil
 }

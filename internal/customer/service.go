@@ -3,6 +3,8 @@ package customer
 import (
 	"context"
 	"time"
+
+	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 )
 
 // CreateProfileInput contains validated values needed to create a customer profile.
@@ -39,6 +41,20 @@ func NewService(repository ProfileRepository) *Service {
 // CreateProfile creates and persists a new customer profile.
 func (service *Service) CreateProfile(ctx context.Context, input CreateProfileInput) (Profile, error) {
 	now := service.now().UTC()
+	dateOfBirth, err := time.Parse(time.DateOnly, input.DateOfBirth)
+	if err != nil {
+		return Profile{}, apperrors.ValidationError(map[string]string{
+			"date_of_birth": "date_of_birth must use YYYY-MM-DD format",
+		})
+	}
+
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if dateOfBirth.After(today.AddDate(-18, 0, 0)) {
+		return Profile{}, apperrors.ValidationError(map[string]string{
+			"date_of_birth": "customer must be at least 18 years old",
+		})
+	}
+
 	profile := Profile{
 		CustomerID:    input.CustomerID,
 		FullName:      input.FullName,

@@ -274,7 +274,7 @@ components:
           type: string
           format: date
           pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-          description: A real calendar date formatted strictly as YYYY-MM-DD.
+          description: A real calendar date formatted strictly as YYYY-MM-DD. The customer must be at least 18 years old.
           example: "1995-01-01"
         monthly_income:
           type: integer

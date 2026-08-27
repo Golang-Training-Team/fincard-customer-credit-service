@@ -25,8 +25,8 @@ func NewHandler(creator ProfileCreator) *Handler {
 	return &Handler{creator: creator}
 }
 
-// Create registers the authenticated customer's KYC profile.
-func (handler *Handler) Create(c *gin.Context) {
+// CreateCustomerProfile registers the authenticated customer's KYC profile.
+func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 	var request CreateCustomerRequest
 	if err := decodeStrictJSON(c, &request); err != nil {
 		apiErr := apperrors.BadRequest("Invalid request format")
@@ -57,9 +57,12 @@ func (handler *Handler) Create(c *gin.Context) {
 	})
 	if err != nil {
 		var apiErr *apperrors.ErrorResponse
-		if stderrors.As(err, &apiErr) && apiErr.Code == string(constant.Conflict) {
-			c.JSON(apiErr.StatusCode(), apiErr)
-			return
+		if stderrors.As(err, &apiErr) {
+			switch apiErr.Code {
+			case string(constant.Conflict), string(constant.ValidationError):
+				c.JSON(apiErr.StatusCode(), apiErr)
+				return
+			}
 		}
 
 		logger.ErrorContext(c.Request.Context(), "failed to create customer profile", "customer_id", customerID, "error", err)

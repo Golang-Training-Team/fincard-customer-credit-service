@@ -148,6 +148,14 @@ func TestHandlerCreateAuthorizationAndFailures(t *testing.T) {
 		}
 	})
 
+	t.Run("service validation", func(t *testing.T) {
+		creator := &stubProfileCreator{err: apperrors.ValidationError(map[string]string{
+			"date_of_birth": "customer must be at least 18 years old",
+		})}
+		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
+		assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(constant.ValidationError))
+	})
+
 	t.Run("persistence failure", func(t *testing.T) {
 		creator := &stubProfileCreator{err: errors.New("dynamodb endpoint secret")}
 		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
@@ -168,7 +176,7 @@ func performCreateRequest(handler *Handler, body, customerID string) *httptest.R
 	}
 	context, _ := gin.CreateTestContext(recorder)
 	context.Request = request
-	handler.Create(context)
+	handler.CreateCustomerProfile(context)
 	return recorder
 }
 

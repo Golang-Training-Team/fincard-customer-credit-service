@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Golang-Training-Team/pkg/common/constant"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 )
 
@@ -73,6 +74,56 @@ func TestServiceCreateProfilePropagatesRepositoryErrors(t *testing.T) {
 				t.Fatalf("repository calls = %d, want 1", repository.calls)
 			}
 		})
+	}
+}
+
+func TestServiceCreateProfileValidatesDateOfBirth(t *testing.T) {
+	tests := []struct {
+		name        string
+		dateOfBirth string
+	}{
+		{name: "one day under 18", dateOfBirth: "2008-08-18"},
+		{name: "today", dateOfBirth: "2026-08-17"},
+		{name: "future", dateOfBirth: "2026-08-18"},
+		{name: "invalid format", dateOfBirth: "17-08-1995"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			repository := &stubProfileRepository{}
+			service := NewService(repository)
+			service.now = func() time.Time {
+				return time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC)
+			}
+			input := validCreateProfileInput()
+			input.DateOfBirth = test.dateOfBirth
+
+			_, err := service.CreateProfile(context.Background(), input)
+			var apiErr *apperrors.ErrorResponse
+			if !errors.As(err, &apiErr) || apiErr.Code != string(constant.ValidationError) {
+				t.Fatalf("CreateProfile() error = %v, want validation error", err)
+			}
+			if repository.calls != 0 {
+				t.Fatalf("repository calls = %d, want 0", repository.calls)
+			}
+		})
+	}
+}
+
+func TestServiceCreateProfileAcceptsEighteenthBirthday(t *testing.T) {
+	repository := &stubProfileRepository{}
+	service := NewService(repository)
+	service.now = func() time.Time {
+		return time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC)
+	}
+	input := validCreateProfileInput()
+	input.DateOfBirth = "2008-08-17"
+
+	if _, err := service.CreateProfile(context.Background(), input); err != nil {
+		t.Fatalf("CreateProfile() error = %v, want nil", err)
+	}
+	if repository.calls != 1 {
+		t.Fatalf("repository calls = %d, want 1", repository.calls)
 	}
 }
 

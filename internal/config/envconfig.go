@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 )
 
@@ -10,6 +11,13 @@ type EnvConfig struct {
 	AwsEndpoint      string // Unified LocalStack/AWS endpoint for all service clients
 	DynamoDBEndpoint string // Service-specific override; falls back to AwsEndpoint
 	DynamoDBTable    string
+}
+
+func (c EnvConfig) Validate() error {
+	if c.DynamoDBTable == "" {
+		return fmt.Errorf("DYNAMODB_TABLE is required")
+	}
+	return nil
 }
 
 func LoadEnvConfig(cfg map[string]string) EnvConfig {
