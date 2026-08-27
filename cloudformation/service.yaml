@@ -107,6 +107,11 @@ Resources:
                     - "${TableArn}/index/*"
                     - TableArn:
                         Fn::ImportValue: !Sub "${AppName}-dynamodb-table-arn-${EnvironmentName}"
+                  - Fn::ImportValue: !Sub "fincard-shared-data-dynamodb-table-arn-${EnvironmentName}"
+                  - !Sub
+                    - "${SharedTableArn}/index/*"
+                    - SharedTableArn:
+                        Fn::ImportValue: !Sub "fincard-shared-data-dynamodb-table-arn-${EnvironmentName}"
       Tags:
         - Key: AppName
           Value: !Ref AppName

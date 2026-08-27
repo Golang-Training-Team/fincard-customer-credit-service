@@ -10,14 +10,18 @@ type EnvConfig struct {
 	Env              string
 	AwsRegion        string
 	AwsEndpoint      string // Unified LocalStack/AWS endpoint for all service clients
-	DynamoDBEndpoint string // Service-specific override; falls back to AwsEndpoint
-	DynamoDBTable    string
+	DynamoDBEndpoint        string // Service-specific override; falls back to AwsEndpoint
+	DynamoDBTable           string
+	DynamoDBSharedDataTable string
 }
 
 // Validate checks that all required environment configuration values are set.
 func (c EnvConfig) Validate() error {
 	if c.DynamoDBTable == "" {
 		return fmt.Errorf("DYNAMODB_TABLE is required")
+	}
+	if c.DynamoDBSharedDataTable == "" {
+		return fmt.Errorf("DYNAMODB_SHARED_DATA_TABLE is required")
 	}
 	return nil
 }
@@ -43,13 +47,15 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 	// DynamoDB-specific override: only use if explicitly set, otherwise inherit the unified endpoint.
 	dynamoEndpoint := getEnv("DYNAMODB_ENDPOINT", awsEndpoint)
 	dynamoTable := getEnv("DYNAMODB_TABLE", cfg["DYNAMODB_TABLE"])
+	dynamoSharedDataTable := getEnv("DYNAMODB_SHARED_DATA_TABLE", cfg["DYNAMODB_SHARED_DATA_TABLE"])
 
 	return EnvConfig{
-		Env:              env,
-		AwsRegion:        region,
-		AwsEndpoint:      awsEndpoint,
-		DynamoDBEndpoint: dynamoEndpoint,
-		DynamoDBTable:    dynamoTable,
+		Env:                     env,
+		AwsRegion:               region,
+		AwsEndpoint:             awsEndpoint,
+		DynamoDBEndpoint:        dynamoEndpoint,
+		DynamoDBTable:           dynamoTable,
+		DynamoDBSharedDataTable: dynamoSharedDataTable,
 	}
 }
 
