@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 )
 
@@ -10,6 +11,15 @@ type EnvConfig struct {
 	AwsRegion        string
 	AwsEndpoint      string // Unified LocalStack/AWS endpoint for all service clients
 	DynamoDBEndpoint string // Service-specific override; falls back to AwsEndpoint
+	DynamoDBTable    string
+}
+
+// Validate checks that all required environment configuration values are set.
+func (c EnvConfig) Validate() error {
+	if c.DynamoDBTable == "" {
+		return fmt.Errorf("DYNAMODB_TABLE is required")
+	}
+	return nil
 }
 
 // LoadEnvConfig loads the EnvConfig from the provided map.
@@ -32,12 +42,14 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 
 	// DynamoDB-specific override: only use if explicitly set, otherwise inherit the unified endpoint.
 	dynamoEndpoint := getEnv("DYNAMODB_ENDPOINT", awsEndpoint)
+	dynamoTable := getEnv("DYNAMODB_TABLE", cfg["DYNAMODB_TABLE"])
 
 	return EnvConfig{
 		Env:              env,
 		AwsRegion:        region,
 		AwsEndpoint:      awsEndpoint,
 		DynamoDBEndpoint: dynamoEndpoint,
+		DynamoDBTable:    dynamoTable,
 	}
 }
 

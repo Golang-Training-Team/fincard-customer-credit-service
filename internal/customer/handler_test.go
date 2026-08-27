@@ -1,0 +1,197 @@
+package customer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Golang-Training-Team/pkg/common/constant"
+	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/pkg/common/helper"
+	"github.com/gin-gonic/gin"
+)
+
+const validCreateCustomerJSON = `{"full_name":"Nguyen Van A","phone_number":"+84901234567","national_id":"012345678901","date_of_birth":"1995-01-01","monthly_income":15000000}`
+
+type stubProfileCreator struct {
+	input   CreateProfileInput
+	profile Profile
+	err     error
+	calls   int
+}
+
+func (creator *stubProfileCreator) CreateProfile(_ context.Context, input CreateProfileInput) (Profile, error) {
+	creator.calls++
+	creator.input = input
+	return creator.profile, creator.err
+}
+
+func TestHandlerCreateSuccess(t *testing.T) {
+	creator := &stubProfileCreator{profile: Profile{
+		CustomerID: "authenticated-customer", FullName: "Nguyen Van A", NationalID: "012345678901",
+		CreatedAt: time.Date(2026, time.August, 17, 8, 0, 0, 987, time.UTC),
+	}}
+	recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "authenticated-customer")
+
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	}
+	wantInput := validCreateProfileInput()
+	wantInput.CustomerID = "authenticated-customer"
+	if creator.calls != 1 || creator.input != wantInput {
+		t.Fatalf("creator received %#v in %d calls, want %#v in one call", creator.input, creator.calls, wantInput)
+	}
+
+	var response map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if len(response) != 4 || response["customer_id"] != "authenticated-customer" || response["full_name"] != "Nguyen Van A" ||
+		response["national_id"] != "012345678901" || response["created_at"] != "2026-08-17T08:00:00Z" {
+		t.Fatalf("unexpected response: %#v", response)
+	}
+}
+
+func TestHandlerCreateValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "missing full name", body: `{"phone_number":"+84901234567","national_id":"012345678901","date_of_birth":"1995-01-01","monthly_income":1}`},
+		{name: "short full name", body: strings.Replace(validCreateCustomerJSON, "Nguyen Van A", "A", 1)},
+		{name: "long full name", body: strings.Replace(validCreateCustomerJSON, "Nguyen Van A", strings.Repeat("A", 101), 1)},
+		{name: "missing phone", body: `{"full_name":"Nguyen Van A","national_id":"012345678901","date_of_birth":"1995-01-01","monthly_income":1}`},
+		{name: "invalid phone", body: strings.Replace(validCreateCustomerJSON, "+84901234567", "0901234567", 1)},
+		{name: "missing national id", body: `{"full_name":"Nguyen Van A","phone_number":"+84901234567","date_of_birth":"1995-01-01","monthly_income":1}`},
+		{name: "short national id", body: strings.Replace(validCreateCustomerJSON, "012345678901", "01234567890", 1)},
+		{name: "long national id", body: strings.Replace(validCreateCustomerJSON, "012345678901", "0123456789012", 1)},
+		{name: "non-digit national id", body: strings.Replace(validCreateCustomerJSON, "012345678901", "01234567890A", 1)},
+		{name: "missing dob", body: `{"full_name":"Nguyen Van A","phone_number":"+84901234567","national_id":"012345678901","monthly_income":1}`},
+		{name: "invalid dob format", body: strings.Replace(validCreateCustomerJSON, "1995-01-01", "01-01-1995", 1)},
+		{name: "impossible dob", body: strings.Replace(validCreateCustomerJSON, "1995-01-01", "1995-02-30", 1)},
+		{name: "missing income", body: `{"full_name":"Nguyen Van A","phone_number":"+84901234567","national_id":"012345678901","date_of_birth":"1995-01-01"}`},
+		{name: "zero income", body: strings.Replace(validCreateCustomerJSON, "15000000", "0", 1)},
+		{name: "negative income", body: strings.Replace(validCreateCustomerJSON, "15000000", "-1", 1)},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			creator := &stubProfileCreator{}
+			recorder := performCreateRequest(NewHandler(creator), test.body, "customer-1")
+			assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(constant.ValidationError))
+			if creator.calls != 0 {
+				t.Fatalf("creator calls = %d, want 0", creator.calls)
+			}
+		})
+	}
+}
+
+func TestHandlerCreateBadRequests(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "empty body", body: ""},
+		{name: "malformed json", body: `{"full_name":`},
+		{name: "trailing json", body: validCreateCustomerJSON + `{}`},
+		{name: "wrong type", body: strings.Replace(validCreateCustomerJSON, `"monthly_income":15000000`, `"monthly_income":"15000000"`, 1)},
+		{name: "fractional income", body: strings.Replace(validCreateCustomerJSON, "15000000", "1.5", 1)},
+		{name: "overflowing income", body: strings.Replace(validCreateCustomerJSON, "15000000", "9223372036854775808", 1)},
+		{name: "body customer id", body: strings.TrimSuffix(validCreateCustomerJSON, "}") + `,"customer_id":"attacker"}`},
+		{name: "unknown property", body: strings.TrimSuffix(validCreateCustomerJSON, "}") + `,"extra":true}`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			creator := &stubProfileCreator{}
+			recorder := performCreateRequest(NewHandler(creator), test.body, "customer-1")
+			assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(constant.BadRequest))
+			if creator.calls != 0 {
+				t.Fatalf("creator calls = %d, want 0", creator.calls)
+			}
+		})
+	}
+}
+
+func TestHandlerCreateValidationUsesJSONFieldNames(t *testing.T) {
+	body := `{"phone_number":"+84901234567","national_id":"012345678901","date_of_birth":"1995-01-01","monthly_income":1}`
+	recorder := performCreateRequest(NewHandler(&stubProfileCreator{}), body, "customer-1")
+
+	var response struct {
+		Details map[string]string `json:"details"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("unmarshal validation response: %v", err)
+	}
+	if _, ok := response.Details["full_name"]; !ok {
+		t.Fatalf("validation details = %#v, want JSON field full_name", response.Details)
+	}
+}
+
+func TestHandlerCreateAuthorizationAndFailures(t *testing.T) {
+	t.Run("missing context identity", func(t *testing.T) {
+		recorder := performCreateRequest(NewHandler(&stubProfileCreator{}), validCreateCustomerJSON, "")
+		assertHTTPAPIError(t, recorder, http.StatusUnauthorized, string(constant.Unauthorized))
+	})
+
+	t.Run("duplicate", func(t *testing.T) {
+		creator := &stubProfileCreator{err: apperrors.Conflict("Customer profile already exists")}
+		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
+		assertHTTPAPIError(t, recorder, http.StatusConflict, string(constant.Conflict))
+		if !strings.Contains(recorder.Body.String(), "Customer profile already exists") {
+			t.Fatalf("duplicate response = %s", recorder.Body.String())
+		}
+	})
+
+	t.Run("service validation", func(t *testing.T) {
+		creator := &stubProfileCreator{err: apperrors.ValidationError(map[string]string{
+			"date_of_birth": "customer must be at least 18 years old",
+		})}
+		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
+		assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(constant.ValidationError))
+	})
+
+	t.Run("persistence failure", func(t *testing.T) {
+		creator := &stubProfileCreator{err: errors.New("dynamodb endpoint secret")}
+		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
+		assertHTTPAPIError(t, recorder, http.StatusInternalServerError, string(constant.InternalServerError))
+		if strings.Contains(recorder.Body.String(), "dynamodb") {
+			t.Fatalf("response leaked persistence detail: %s", recorder.Body.String())
+		}
+	})
+}
+
+func performCreateRequest(handler *Handler, body, customerID string) *httptest.ResponseRecorder {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/v1/customers", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	if customerID != "" {
+		request = request.WithContext(helper.WithUserID(request.Context(), customerID))
+	}
+	context, _ := gin.CreateTestContext(recorder)
+	context.Request = request
+	handler.CreateCustomerProfile(context)
+	return recorder
+}
+
+func assertHTTPAPIError(t *testing.T, recorder *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	if recorder.Code != status {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, status, recorder.Body.String())
+	}
+	var response struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("unmarshal error response: %v", err)
+	}
+	if response.Code != code {
+		t.Fatalf("code = %q, want %q; body=%s", response.Code, code, recorder.Body.String())
+	}
+}

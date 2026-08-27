@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.11.0] - 2026-08-27
+
+### Added
+
+- Added authenticated `POST /v1/customers` KYC profile registration with strict JSON and field validation.
+- Added customer service and handler layers wired to the conditional DynamoDB profile repository.
+- Added a root OpenAPI contract covering every registered Gin route and the complete customer registration response model.
+- Added unit and route integration tests for success, validation, RBAC, duplicate profiles, and internal failures.
+
 ## [0.10.0] - 2026-08-26
 
 ### Added

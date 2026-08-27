@@ -11,6 +11,7 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store"
@@ -24,18 +25,7 @@ func main() {
 }
 
 func run() error {
-	// 1. Detect environment (default: local).
-	env := os.Getenv("ENV")
-	if env == "" {
-		env = "local"
-	}
-
-	// 2. Resolve config path: explicit override > env-based fallback.
-	configPath := os.Getenv("APP_CONFIG_PATH")
-	if configPath == "" {
-		configPath = fmt.Sprintf("config/%s/settings.cfg", env)
-	}
-
+	configPath := resolveConfigPath()
 	appConfig, err := config.LoadAppConfig(configPath)
 	if err != nil {
 		logger.ErrorContext(context.Background(), "failed to load app config", "error", err, "path", configPath)
@@ -53,6 +43,10 @@ func run() error {
 	}
 
 	logger.SetDefault(commonLogger)
+	if err := envConfig.Validate(); err != nil {
+		logger.ErrorContext(context.Background(), "invalid environment config", "error", err)
+		return err
+	}
 
 	httpClient := httpclient.NewHTTPClient(appConfig.AppName)
 	_ = httpClient
@@ -64,9 +58,12 @@ func run() error {
 		return err
 	}
 
-	// 4. Build router with health handler.
+	// 4. Build application dependencies and router.
 	healthHandler := handler.NewHealthHandler(dbClient)
-	router := internal.NewRouter(healthHandler)
+	profileRepository := customer.NewDynamoDBProfileRepository(dbClient, envConfig.DynamoDBTable)
+	profileService := customer.NewService(profileRepository)
+	customerHandler := customer.NewHandler(profileService)
+	router := internal.NewRouter(healthHandler, customerHandler)
 
 	// 5. Start HTTP server with slowloris protection.
 	srv := &http.Server{
@@ -85,4 +82,16 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+func resolveConfigPath() string {
+	if configPath := os.Getenv("APP_CONFIG_PATH"); configPath != "" {
+		return configPath
+	}
+
+	env := os.Getenv("ENV")
+	if env == "" {
+		env = "local"
+	}
+	return fmt.Sprintf("config/%s/settings.cfg", env)
 }
