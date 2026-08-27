@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.12.0] - 2026-08-27
+
+### Added
+
+- Added new DynamoDB shared data table infrastructure (`shared-data-dynamodb.yaml`).
+- Configured dynamic environment variables substitution (`os.Expand`) and double-quote trimming inside the application configuration loader to correctly parse shared shell variable syntax like `${CONFIG}`.
+- Wired shared data table permissions to the ECS Task Role (`service.yaml`).
+- Updated LocalStack database initialization script to create the shared data table alongside application tables.
+
 ## [0.11.0] - 2026-08-27
 
 ### Added

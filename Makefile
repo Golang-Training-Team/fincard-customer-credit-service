@@ -73,6 +73,10 @@ push-image: ## Push Docker Image to ECR
 deploy-infra: ## Deploy DynamoDB and ECS Service
 	aws cloudformation deploy --template-file cloudformation/dynamodb.yaml --stack-name "$(APP_NAME)-dynamodb-$(CONFIG)" \
 		--no-fail-on-empty-changeset --parameter-overrides AppName="$(APP_NAME)" EnvironmentName="$(CONFIG)"
+
+	aws cloudformation deploy --template-file cloudformation/shared-data-dynamodb.yaml --stack-name "fincard-shared-data-dynamodb-$(CONFIG)" \
+		--no-fail-on-empty-changeset --parameter-overrides EnvironmentName="$(CONFIG)"
+
 	aws cloudformation deploy --template-file cloudformation/service.yaml --stack-name "$(APP_NAME)-api-$(CONFIG)" \
 		--capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
 		--parameter-overrides AppName="$(APP_NAME)" EnvironmentName="$(CONFIG)" ImageUrl="$(IMAGE_URL)" \
