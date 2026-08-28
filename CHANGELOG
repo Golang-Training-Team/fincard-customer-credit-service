@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+# [0.15.0] - 2026-08-28
+
+### Added
+
+- Extracted dynamic card application approval rules to a separate `cardrule` package.
+- Fetch card rule configuration (`AutoApproveScore`, `ManualReviewScore`, `MinAge`, `MinIncome`) dynamically from the DynamoDB shared data table.
+- Added fast-fail rejection logic for card applications that do not meet the minimum age or minimum income requirements.
+
+## [0.13.0] - 2026-08-28
+
+### Changed
+
+- Refactored `cardapplication` repository to use explicit input structs (`ApproveCardApplicationInput`, etc.) instead of long parameter lists.
+- Removed `applicationPersistenceError` code smell in `cardapplication` repository in favor of explicit inline `fmt.Errorf`.
+- Documented that `DecisionBy` is resolved from request context via `helper.UserIDFromContext`.
+
 ## [0.14.0] - 2026-08-28
 
 ### Changed
