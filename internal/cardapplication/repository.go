@@ -254,13 +254,8 @@ func (r *repository) ApproveCardApplication(
 		},
 		ConditionExpression: aws.String("attribute_exists(PK) AND #status = :under_review"),
 		UpdateExpression: aws.String(
-			"SET #status = :approved, " +
 				"GSI1PK = :gsi1pk, " +
 				"ApprovedCreditLimit = :approvedCreditLimit, " +
-				"DecisionType = :decisionType, " +
-				"DecisionBy = :decisionBy, " +
-				"DecisionReason = :decisionReason, " +
-				"DecisionAt = :decisionAt, " +
 				"UpdatedAt = :updatedAt",
 		),
 		ExpressionAttributeNames: map[string]string{
