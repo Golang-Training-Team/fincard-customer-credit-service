@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/google/uuid"
 )
 
@@ -14,15 +15,17 @@ type Service interface {
 
 // Service implements card application use cases.
 type service struct {
-	repository Repository
-	now        func() time.Time
+	repository  Repository
+	ruleService cardrule.Service
+	now         func() time.Time
 }
 
 // NewService creates a card application service.
-func NewService(repository Repository) *service {
+func NewService(repository Repository, ruleService cardrule.Service) *service {
 	return &service{
-		repository: repository,
-		now:        time.Now,
+		repository:  repository,
+		ruleService: ruleService,
+		now:         time.Now,
 	}
 }
 
@@ -30,20 +33,44 @@ func NewService(repository Repository) *service {
 func (s *service) SubmitApplication(ctx context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error) {
 	now := s.now().UTC()
 
-	// TODO: Replace with real scoring service when available.
-	mockScore := 750
-	mockMonthlyIncome := int64(15_000_000)
-	minScore := 600
-	minIncome := int64(10_000_000)
+	rule, err := s.ruleService.GetCardRule(ctx)
+	if err != nil {
+		return CardApplication{}, err
+	}
 
-	status := StatusRejected
+	// TODO: Replace with customer service to load profile when available.
+	mockScore := 660
+	mockAge := 21
+	mockMonthlyIncome := int64(4_000_000)
+
+	var status Status
 	var approvedLimit int64
-	decisionReason := "Automated rules failed (score or income insufficient)"
+	var decisionReason string
+	var decisionBy string
+	var decisionType DecisionType
 
-	if mockScore >= minScore && mockMonthlyIncome >= minIncome {
+	switch {
+	case mockAge < rule.MinAge || mockMonthlyIncome < rule.MinIncome:
+		status = StatusRejected
+		decisionReason = "Age or income below minimum requirements"
+		decisionBy = "SYSTEM"
+		decisionType = DecisionTypeAuto
+
+	case mockScore >= rule.AutoApproveScore:
 		status = StatusApproved
-		approvedLimit = request.CreditLimitRequested
+		approvedLimit = min(3*mockMonthlyIncome, request.CreditLimitRequested)
 		decisionReason = "Automated rules passed"
+		decisionBy = "SYSTEM"
+		decisionType = DecisionTypeAuto
+
+	case mockScore >= rule.ManualReviewScore:
+		status = StatusUnderReview
+
+	default:
+		status = StatusRejected
+		decisionReason = "Automated rules failed"
+		decisionBy = "SYSTEM"
+		decisionType = DecisionTypeAuto
 	}
 
 	application := CardApplication{
@@ -54,8 +81,8 @@ func (s *service) SubmitApplication(ctx context.Context, customerID string, requ
 		MonthlyIncome:        mockMonthlyIncome,
 		Score:                mockScore,
 		ApprovedCreditLimit:  approvedLimit,
-		DecisionType:         DecisionTypeAuto,
-		DecisionBy:           "SYSTEM",
+		DecisionType:         decisionType,
+		DecisionBy:           decisionBy,
 		DecisionReason:       decisionReason,
 		DecisionAt:           &now,
 		CreatedAt:            now,
