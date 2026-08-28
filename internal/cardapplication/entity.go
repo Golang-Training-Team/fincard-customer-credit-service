@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 // DecisionType indicates whether the credit decision was made automatically or by a credit officer.
@@ -83,36 +81,6 @@ func BuildStatusGSIPartitionKey(status Status) string {
 
 func BuildCreatedAtGSISortKey(createdAt time.Time) string {
 	return createdAtGSISortKeyPrefix + createdAt.UTC().Format(time.RFC3339Nano)
-}
-
-// GetCardApplicationByIDInput holds the keys needed to fetch a single card application.
-type GetCardApplicationByIDInput struct {
-	CustomerID    string
-	ApplicationID string
-}
-
-// ListCardApplicationsInput holds the filters and pagination parameters for listing applications.
-type ListCardApplicationsInput struct {
-	Status Status
-	Limit  int
-	Cursor map[string]dynamodbtypes.AttributeValue
-}
-
-// ApproveCardApplicationInput holds the data required to approve a card application.
-type ApproveCardApplicationInput struct {
-	CustomerID          string
-	ApplicationID       string
-	ApprovedCreditLimit int64
-	DecisionBy          string
-	DecisionReason      string
-}
-
-// RejectCardApplicationInput holds the data required to reject a card application.
-type RejectCardApplicationInput struct {
-	CustomerID     string
-	ApplicationID  string
-	DecisionBy     string
-	DecisionReason string
 }
 
 func CardApplicationToCardItem(app CardApplication) CardApplicationItem {

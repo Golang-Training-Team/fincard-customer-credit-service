@@ -19,22 +19,32 @@ type Repository interface {
 
 	GetCardApplicationByID(
 		ctx context.Context,
-		input GetCardApplicationByIDInput,
+		applicationID string,
+		customerID string,
 	) (*CardApplication, error)
 
 	ListCardApplications(
 		ctx context.Context,
-		input ListCardApplicationsInput,
+		limit int,
+		cursor map[string]dynamodbtypes.AttributeValue,
 	) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
 
 	ApproveCardApplication(
 		ctx context.Context,
-		input ApproveCardApplicationInput,
+		customerID string,
+		applicationID string,
+		approvedCreditLimit int64,
+		decisionBy string,
+		decisionReason string,
 	) error
 
 	RejectCardApplication(
 		ctx context.Context,
-		input RejectCardApplicationInput,
+		customerID string,
+		applicationID string,
+		approvedCreditLimit int64,
+		decisionBy string,
+		decisionReason string,
 	) error
 }
 
@@ -82,17 +92,18 @@ func (r *repository) CreateCardApplication(ctx context.Context, application *Car
 // GetCardApplicationByID retrieves a card application by customer ID and application ID.
 func (r *repository) GetCardApplicationByID(
 	ctx context.Context,
-	input GetCardApplicationByIDInput,
+	applicationID string,
+	customerID string,
 ) (*CardApplication, error) {
 	output, err := r.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(r.tableName),
 		Key: map[string]dynamodbtypes.AttributeValue{
-			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(input.CustomerID)},
-			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(input.ApplicationID)},
+			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(customerID)},
+			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(applicationID)},
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("get application %q: get item: %w", input.ApplicationID, err)
+		return nil, fmt.Errorf("get application %q: get item: %w", applicationID, err)
 	}
 	if len(output.Item) == 0 {
 		return nil, apperrors.NotFound("Card application not found")
@@ -100,23 +111,25 @@ func (r *repository) GetCardApplicationByID(
 
 	var item CardApplicationItem
 	if err := attributevalue.UnmarshalMap(output.Item, &item); err != nil {
-		return nil, fmt.Errorf("get application %q: unmarshal item: %w", input.ApplicationID, err)
+		return nil, fmt.Errorf("get application %q: unmarshal item: %w", applicationID, err)
 	}
 
 	app, err := CardItemToCardApplication(item)
 	if err != nil {
-		return nil, fmt.Errorf("get application %q: map item: %w", input.ApplicationID, err)
+		return nil, fmt.Errorf("get application %q: map item: %w", applicationID, err)
 	}
 
 	return &app, nil
 }
 
 // ListCardApplications queries card applications by status using GSI1, returning a page of results.
-// input.Cursor is the exclusive start key from the previous page; pass nil for the first page.
+// cursor is the exclusive start key from the previous page; pass nil for the first page.
 // Returns the next cursor (nil when there are no more pages).
 func (r *repository) ListCardApplications(
 	ctx context.Context,
-	input ListCardApplicationsInput,
+	status Status,
+	limit int,
+	cursor map[string]dynamodbtypes.AttributeValue,
 ) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
 	queryInput := &dynamodb.QueryInput{
 		TableName:              aws.String(r.tableName),
@@ -124,29 +137,29 @@ func (r *repository) ListCardApplications(
 		KeyConditionExpression: aws.String("GSI1PK = :gsi1pk"),
 		ExpressionAttributeValues: map[string]dynamodbtypes.AttributeValue{
 			":gsi1pk": &dynamodbtypes.AttributeValueMemberS{
-				Value: BuildStatusGSIPartitionKey(input.Status),
+				Value: BuildStatusGSIPartitionKey(status),
 			},
 		},
-		Limit:             aws.Int32(int32(input.Limit)),
-		ExclusiveStartKey: input.Cursor,
+		Limit:             aws.Int32(int32(limit)),
+		ExclusiveStartKey: cursor,
 		ScanIndexForward:  aws.Bool(false), // newest first
 	}
 
 	output, err := r.client.Query(ctx, queryInput)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list application %q: query GSI1: %w", string(input.Status), err)
+		return nil, nil, fmt.Errorf("list application %q: query GSI1: %w", string(status), err)
 	}
 
 	applications := make([]CardApplication, 0, len(output.Items))
 	for _, rawItem := range output.Items {
 		var item CardApplicationItem
 		if err := attributevalue.UnmarshalMap(rawItem, &item); err != nil {
-			return nil, nil, fmt.Errorf("list application %q: unmarshal item: %w", string(input.Status), err)
+			return nil, nil, fmt.Errorf("list application %q: unmarshal item: %w", string(status), err)
 		}
 
 		app, err := CardItemToCardApplication(item)
 		if err != nil {
-			return nil, nil, fmt.Errorf("list application %q: map item: %w", string(input.Status), err)
+			return nil, nil, fmt.Errorf("list application %q: map item: %w", string(status), err)
 		}
 
 		applications = append(applications, app)
@@ -159,20 +172,24 @@ func (r *repository) ListCardApplications(
 // Returns apperrors.Conflict if the application is not in UNDER_REVIEW status or does not exist.
 func (r *repository) ApproveCardApplication(
 	ctx context.Context,
-	input ApproveCardApplicationInput,
+	customerID string,
+	applicationID string,
+	approvedCreditLimit int64,
+	decisionBy string,
+	decisionReason string,
 ) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
-	approvedCreditLimitAV, err := attributevalue.Marshal(input.ApprovedCreditLimit)
+	approvedCreditLimitAV, err := attributevalue.Marshal(approvedCreditLimit)
 	if err != nil {
-		return fmt.Errorf("approve application %q: marshal approved credit limit: %w", input.ApplicationID, err)
+		return fmt.Errorf("approve application %q: marshal approved credit limit: %w", applicationID, err)
 	}
 
 	_, err = r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(r.tableName),
 		Key: map[string]dynamodbtypes.AttributeValue{
-			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(input.CustomerID)},
-			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(input.ApplicationID)},
+			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(customerID)},
+			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(applicationID)},
 		},
 		ConditionExpression: aws.String("attribute_exists(PK) AND #status = :under_review"),
 		UpdateExpression: aws.String(
@@ -194,8 +211,8 @@ func (r *repository) ApproveCardApplication(
 			":gsi1pk":              &dynamodbtypes.AttributeValueMemberS{Value: BuildStatusGSIPartitionKey(StatusApproved)},
 			":approvedCreditLimit": approvedCreditLimitAV,
 			":decisionType":        &dynamodbtypes.AttributeValueMemberS{Value: string(DecisionTypeManual)},
-			":decisionBy":          &dynamodbtypes.AttributeValueMemberS{Value: input.DecisionBy},
-			":decisionReason":      &dynamodbtypes.AttributeValueMemberS{Value: input.DecisionReason},
+			":decisionBy":          &dynamodbtypes.AttributeValueMemberS{Value: decisionBy},
+			":decisionReason":      &dynamodbtypes.AttributeValueMemberS{Value: decisionReason},
 			":decisionAt":          &dynamodbtypes.AttributeValueMemberS{Value: now},
 			":updatedAt":           &dynamodbtypes.AttributeValueMemberS{Value: now},
 		},
@@ -209,22 +226,26 @@ func (r *repository) ApproveCardApplication(
 		return apperrors.Conflict("Card application is not in UNDER REVIEW status or does not exist")
 	}
 
-	return fmt.Errorf("approve application %q: update item: %w", input.ApplicationID, err)
+	return fmt.Errorf("approve application %q: update item: %w", applicationID, err)
 }
 
 // RejectCardApplication transitions an UNDER_REVIEW application to REJECTED.
 // Returns apperrors.Conflict if the application is not in UNDER_REVIEW status or does not exist.
 func (r *repository) RejectCardApplication(
 	ctx context.Context,
-	input RejectCardApplicationInput,
+	customerID string,
+	applicationID string,
+	approvedCreditLimit int64,
+	decisionBy string,
+	decisionReason string,
 ) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
 	_, err := r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(r.tableName),
 		Key: map[string]dynamodbtypes.AttributeValue{
-			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(input.CustomerID)},
-			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(input.ApplicationID)},
+			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(customerID)},
+			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(applicationID)},
 		},
 		ConditionExpression: aws.String("attribute_exists(PK) AND #status = :under_review"),
 		UpdateExpression: aws.String(
@@ -244,8 +265,8 @@ func (r *repository) RejectCardApplication(
 			":rejected":       &dynamodbtypes.AttributeValueMemberS{Value: string(StatusRejected)},
 			":gsi1pk":         &dynamodbtypes.AttributeValueMemberS{Value: BuildStatusGSIPartitionKey(StatusRejected)},
 			":decisionType":   &dynamodbtypes.AttributeValueMemberS{Value: string(DecisionTypeManual)},
-			":decisionBy":     &dynamodbtypes.AttributeValueMemberS{Value: input.DecisionBy},
-			":decisionReason": &dynamodbtypes.AttributeValueMemberS{Value: input.DecisionReason},
+			":decisionBy":     &dynamodbtypes.AttributeValueMemberS{Value: decisionBy},
+			":decisionReason": &dynamodbtypes.AttributeValueMemberS{Value: decisionReason},
 			":decisionAt":     &dynamodbtypes.AttributeValueMemberS{Value: now},
 			":updatedAt":      &dynamodbtypes.AttributeValueMemberS{Value: now},
 		},
@@ -259,5 +280,5 @@ func (r *repository) RejectCardApplication(
 		return apperrors.Conflict("Card application is not in UNDER REVIEW status or does not exist")
 	}
 
-	return fmt.Errorf("reject application %q: update item: %w", input.ApplicationID, err)
+	return fmt.Errorf("reject application %q: update item: %w", applicationID, err)
 }
