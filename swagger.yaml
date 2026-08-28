@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FinCard Customer Credit Service API
-  version: 0.12.0
+  version: 0.15.0
   description: HTTP contract for customer profiles, health probes, and currently registered card-application routes.
 servers:
   - url: /
@@ -149,21 +149,38 @@ paths:
           $ref: "#/components/responses/InternalError"
   /v1/card-applications:
     post:
-      operationId: createCardApplication
-      summary: Create a card application
-      description: Existing placeholder route; FINCARD-36 does not change its behavior.
+      operationId: submitCardApplication
+      summary: Submit a card application
+      description: Submits a new card application for the authenticated customer. Evaluates auto-approval rules based on the customer's score, age, and income.
       parameters:
         - $ref: "#/components/parameters/UserID"
         - $ref: "#/components/parameters/CustomerRoles"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitCardApplicationRequest"
       responses:
         "201":
-          description: Placeholder success response.
+          description: Application successfully submitted and evaluated.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StatusResponse"
+                $ref: "#/components/schemas/CardApplicationResponse"
               example:
-                status: created
+                id: "123e4567-e89b-12d3-a456-426614174000"
+                customer_id: "cust-1"
+                status: "APPROVED"
+                requested_credit_limit: 50000000
+                approved_credit_limit: 30000000
+                decision_type: "AUTO"
+                decision_by: "SYSTEM"
+                decision_reason: "Automated rules passed"
+                decision_at: "2026-08-28T12:00:00Z"
+                created_at: "2026-08-28T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -307,12 +324,12 @@ components:
           example: "+84901234567"
         national_id:
           type: string
-          pattern: '^[0-9]{12}$'
+          pattern: "^[0-9]{12}$"
           example: "012345678901"
         date_of_birth:
           type: string
           format: date
-          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
           description: A real calendar date formatted strictly as YYYY-MM-DD. The customer must be at least 18 years old.
           example: "1995-01-01"
         monthly_income:
@@ -402,3 +419,43 @@ components:
       properties:
         status:
           type: string
+
+    SubmitCardApplicationRequest:
+      type: object
+      required:
+        - credit_limit_requested
+      properties:
+        credit_limit_requested:
+          type: integer
+          format: int64
+          description: The credit limit requested by the customer (in smallest currency unit).
+
+    CardApplicationResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        customer_id:
+          type: string
+        status:
+          type: string
+          enum: [UNDER_REVIEW, APPROVED, REJECTED]
+        requested_credit_limit:
+          type: integer
+          format: int64
+        approved_credit_limit:
+          type: integer
+          format: int64
+        decision_type:
+          type: string
+          enum: [AUTO, MANUAL]
+        decision_by:
+          type: string
+        decision_reason:
+          type: string
+        decision_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
