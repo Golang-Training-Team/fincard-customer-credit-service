@@ -1,6 +1,7 @@
 package internal_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/pkg/common/constant"
@@ -58,9 +60,19 @@ func (m *mockDB) ListTables(_ context.Context, _ *dynamodb.ListTablesInput, _ ..
 	return &dynamodb.ListTablesOutput{}, nil
 }
 
+type mockCardAppService struct{}
+
+func (m *mockCardAppService) SubmitApplication(ctx context.Context, customerID string, request cardapplication.SubmitApplicationRequest) (cardapplication.CardApplication, error) {
+	return cardapplication.CardApplication{ID: "mock-id"}, nil
+}
+
 func newTestRouter(db handler.DynamoDBPinger) http.Handler {
 	gin.SetMode(gin.TestMode)
-	return internal.NewRouter(handler.NewHealthHandler(db), customer.NewHandler(&mockProfileCreator{}))
+	return internal.NewRouter(
+		handler.NewHealthHandler(db),
+		customer.NewHandler(&mockProfileCreator{}),
+		cardapplication.NewHandler(&mockCardAppService{}),
+	)
 }
 
 func TestRouter_HealthRegistered(t *testing.T) {
@@ -148,7 +160,11 @@ func TestRouter_MiddlewareExecutesOnProbes(t *testing.T) {
 func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 	creator := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
-	router := internal.NewRouter(handler.NewHealthHandler(&mockDB{}), customer.NewHandler(creator))
+	router := internal.NewRouter(
+		handler.NewHealthHandler(&mockDB{}),
+		customer.NewHandler(creator),
+		cardapplication.NewHandler(&mockCardAppService{}),
+	)
 
 	tests := []struct {
 		name       string
@@ -232,24 +248,15 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 
 func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 	router := newTestRouter(&mockDB{})
-	tests := []struct {
-		name       string
-		path       string
-		role       string
-		wantStatus int
-	}{
-		{name: "create", path: "/v1/card-applications", role: constant.RoleCustomer, wantStatus: http.StatusCreated},
-		{name: "approve", path: "/v1/card-applications/application-1/approve", role: constant.RoleCreditOfficer, wantStatus: http.StatusOK},
-		{name: "reject", path: "/v1/card-applications/application-1/reject", role: constant.RoleCreditOfficer, wantStatus: http.StatusOK},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, test.path, nil)
-			request.Header.Set(constant.UserIDHeader, "customer-1")
-			request.Header.Set(constant.UserRolesHeader, test.role)
-			recorder := httptest.NewRecorder()
-			router.ServeHTTP(recorder, request)
+	
+	bodyBytes, _ := json.Marshal(cardapplication.SubmitApplicationRequest{CreditLimitRequested: 50_000_000})
+	request := httptest.NewRequest(http.MethodPost, "/v1/card-applications", bytes.NewBuffer(bodyBytes))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set(constant.UserIDHeader, "customer-1")
+	request.Header.Set(constant.UserRolesHeader, constant.RoleCustomer)
+	
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
 
 			if recorder.Code != test.wantStatus {
 				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())

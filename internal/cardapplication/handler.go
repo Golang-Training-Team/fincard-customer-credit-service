@@ -1,0 +1,95 @@
+package cardapplication
+
+import (
+	"encoding/json"
+	stderrors "errors"
+	"io"
+	"net/http"
+	"time"
+
+	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/pkg/common/helper"
+	"github.com/Golang-Training-Team/pkg/common/logger"
+	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
+)
+
+// Handler serves card application HTTP requests.
+type Handler struct {
+	service Service
+}
+
+// NewHandler creates a card application handler.
+func NewHandler(s Service) *Handler {
+	return &Handler{service: s}
+}
+
+// SubmitCardApplication handles the submission of a new card application.
+func (h *Handler) SubmitCardApplication(c *gin.Context) {
+	var request SubmitApplicationRequest
+	if err := decodeStrictJSON(c, &request); err != nil {
+		apiErr := apperrors.BadRequest("Invalid request format")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	if err := binding.Validator.ValidateStruct(request); err != nil {
+		apiErr := apperrors.FromGinValidation(err)
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	customerID, ok := helper.UserIDFromContext(c.Request.Context())
+	if !ok {
+		apiErr := apperrors.Unauthorized("User is not authenticated")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	application, err := h.service.SubmitApplication(c.Request.Context(), customerID, SubmitApplicationRequest{
+		CreditLimitRequested: request.CreditLimitRequested,
+	})
+	if err != nil {
+		var apiErr *apperrors.ErrorResponse
+		if stderrors.As(err, &apiErr) {
+			c.JSON(apiErr.StatusCode(), apiErr)
+			return
+		}
+
+		logger.ErrorContext(c.Request.Context(), "failed to submit card application", "customer_id", customerID, "error", err)
+		internalErr := apperrors.InternalServerError()
+		c.JSON(internalErr.StatusCode(), internalErr)
+		return
+	}
+
+	c.JSON(http.StatusCreated, SubmitApplicationResponse{
+		ID:                   application.ID,
+		CustomerID:           application.CustomerID,
+		Status:               string(application.Status),
+		RequestedCreditLimit: application.RequestedCreditLimit,
+		ApprovedCreditLimit:  application.ApprovedCreditLimit,
+		DecisionType:         string(application.DecisionType),
+		DecisionBy:           application.DecisionBy,
+		DecisionReason:       application.DecisionReason,
+		DecisionAt:           application.DecisionAt,
+		CreatedAt:            application.CreatedAt.Format(time.RFC3339Nano),
+	})
+}
+
+func decodeStrictJSON(c *gin.Context, destination any) error {
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(destination); err != nil {
+		return err
+	}
+
+	if err := decoder.Decode(&struct{}{}); !stderrors.Is(err, io.EOF) {
+		if err == nil {
+			return stderrors.New("request body must contain a single JSON object")
+		}
+		return err
+	}
+
+	return nil
+}
