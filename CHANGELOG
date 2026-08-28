@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.13.0] - 2026-08-28
+
+### Changed
+
+- Refactored `cardapplication` repository to use explicit input structs (`ApproveCardApplicationInput`, etc.) instead of long parameter lists.
+- Removed `applicationPersistenceError` code smell in `cardapplication` repository in favor of explicit inline `fmt.Errorf`.
+- Documented that `DecisionBy` is resolved from request context via `helper.UserIDFromContext`.
+
+
 ## [0.12.0] - 2026-08-27
 
 ### Added
