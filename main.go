@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
@@ -69,7 +70,12 @@ func run() error {
 	eventPublisher := customer.NewEventBridgePublisher(eventBridgeClient)
 	profileService := customer.NewService(profileRepository, eventPublisher)
 	customerHandler := customer.NewHandler(profileService)
-	router := internal.NewRouter(healthHandler, customerHandler)
+
+	cardAppRepository := cardapplication.NewRepository(dbClient, envConfig.DynamoDBTable)
+	cardAppService := cardapplication.NewService(cardAppRepository)
+	cardAppHandler := cardapplication.NewHandler(cardAppService)
+
+	router := internal.NewRouter(healthHandler, customerHandler, cardAppHandler)
 
 	// 5. Start HTTP server with slowloris protection.
 	srv := &http.Server{

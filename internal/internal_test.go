@@ -1,6 +1,7 @@
 package internal_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
 	"github.com/Golang-Training-Team/pkg/common/logger"
@@ -60,9 +62,19 @@ func (m *mockDB) ListTables(_ context.Context, _ *dynamodb.ListTablesInput, _ ..
 	return &dynamodb.ListTablesOutput{}, nil
 }
 
+type mockCardAppService struct{}
+
+func (m *mockCardAppService) SubmitApplication(ctx context.Context, customerID string, request cardapplication.SubmitApplicationRequest) (cardapplication.CardApplication, error) {
+	return cardapplication.CardApplication{ID: "mock-id"}, nil
+}
+
 func newTestRouter(db handler.DynamoDBPinger) http.Handler {
 	gin.SetMode(gin.TestMode)
-	return internal.NewRouter(handler.NewHealthHandler(db), customer.NewHandler(&mockProfileCreator{}))
+	return internal.NewRouter(
+		handler.NewHealthHandler(db),
+		customer.NewHandler(&mockProfileCreator{}),
+		cardapplication.NewHandler(&mockCardAppService{}),
+	)
 }
 
 func TestRouter_HealthRegistered(t *testing.T) {
@@ -150,7 +162,11 @@ func TestRouter_MiddlewareExecutesOnProbes(t *testing.T) {
 func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 	creator := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
-	router := internal.NewRouter(handler.NewHealthHandler(&mockDB{}), customer.NewHandler(creator))
+	router := internal.NewRouter(
+		handler.NewHealthHandler(&mockDB{}),
+		customer.NewHandler(creator),
+		cardapplication.NewHandler(&mockCardAppService{}),
+	)
 
 	tests := []struct {
 		name       string
