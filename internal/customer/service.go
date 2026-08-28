@@ -17,20 +17,10 @@ type CreateProfileInput struct {
 	MonthlyIncome int64
 }
 
-// ProfileCreator creates customer profiles.
-type ProfileCreator interface {
-	CreateProfile(ctx context.Context, input CreateProfileInput) (Profile, error)
-}
-
-// ProfileGetter retrieves customer profiles.
-type ProfileGetter interface {
-	GetProfile(ctx context.Context, customerID string) (Profile, error)
-}
-
 // ProfileService contains the customer profile use cases required by the HTTP handler.
 type ProfileService interface {
-	ProfileCreator
-	ProfileGetter
+	CreateProfile(ctx context.Context, input CreateProfileInput) (Profile, error)
+	GetProfile(ctx context.Context, customerID string) (Profile, error)
 }
 
 // Service implements customer profile use cases.
