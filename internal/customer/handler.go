@@ -17,12 +17,12 @@ import (
 
 // Handler serves customer profile HTTP requests.
 type Handler struct {
-	creator ProfileCreator
+	service ProfileService
 }
 
 // NewHandler creates a customer profile handler.
-func NewHandler(creator ProfileCreator) *Handler {
-	return &Handler{creator: creator}
+func NewHandler(service ProfileService) *Handler {
+	return &Handler{service: service}
 }
 
 // CreateCustomerProfile registers the authenticated customer's KYC profile.
@@ -47,7 +47,7 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 		return
 	}
 
-	profile, err := handler.creator.CreateProfile(c.Request.Context(), CreateProfileInput{
+	profile, err := handler.service.CreateProfile(c.Request.Context(), CreateProfileInput{
 		CustomerID:    customerID,
 		FullName:      request.FullName,
 		PhoneNumber:   request.PhoneNumber,
@@ -76,6 +76,40 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 		FullName:   profile.FullName,
 		NationalID: profile.NationalID,
 		CreatedAt:  profile.CreatedAt.UTC().Format(time.RFC3339),
+	})
+}
+
+// GetCustomerProfile returns the authenticated customer's KYC profile.
+func (handler *Handler) GetCustomerProfile(c *gin.Context) {
+	ctx := c.Request.Context()
+	customerID, ok := helper.UserIDFromContext(ctx)
+	if !ok {
+		apiErr := apperrors.Unauthorized("User is not authenticated")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	profile, err := handler.service.GetProfile(ctx, customerID)
+	if err != nil {
+		var apiErr *apperrors.ErrorResponse
+		if stderrors.As(err, &apiErr) && apiErr.Code == string(constant.NotFound) {
+			c.JSON(apiErr.StatusCode(), apiErr)
+			return
+		}
+
+		logger.ErrorContext(ctx, "failed to get customer profile", "customer_id", customerID, "error", err)
+		internalErr := apperrors.InternalServerError()
+		c.JSON(internalErr.StatusCode(), internalErr)
+		return
+	}
+
+	c.JSON(http.StatusOK, GetCustomerProfileResponse{
+		CustomerID:    profile.CustomerID,
+		FullName:      profile.FullName,
+		PhoneNumber:   profile.PhoneNumber,
+		NationalID:    profile.NationalID,
+		DateOfBirth:   profile.DateOfBirth,
+		MonthlyIncome: profile.MonthlyIncome,
 	})
 }
 

@@ -12,9 +12,13 @@ import (
 )
 
 type stubProfileRepository struct {
-	created Profile
-	err     error
-	calls   int
+	created       Profile
+	profile       Profile
+	err           error
+	getErr        error
+	calls         int
+	getCalls      int
+	gotCustomerID string
 }
 
 func (repository *stubProfileRepository) CreateCustomerProfile(_ context.Context, profile Profile) error {
@@ -23,8 +27,10 @@ func (repository *stubProfileRepository) CreateCustomerProfile(_ context.Context
 	return repository.err
 }
 
-func (repository *stubProfileRepository) GetProfileByCustomerID(_ context.Context, _ string) (Profile, error) {
-	return Profile{}, errors.New("not implemented")
+func (repository *stubProfileRepository) GetProfileByCustomerID(_ context.Context, customerID string) (Profile, error) {
+	repository.getCalls++
+	repository.gotCustomerID = customerID
+	return repository.profile, repository.getErr
 }
 
 func TestServiceCreateProfile(t *testing.T) {
@@ -124,6 +130,59 @@ func TestServiceCreateProfileAcceptsEighteenthBirthday(t *testing.T) {
 	}
 	if repository.calls != 1 {
 		t.Fatalf("repository calls = %d, want 1", repository.calls)
+	}
+}
+
+func TestServiceGetProfile(t *testing.T) {
+	want := Profile{
+		CustomerID:    "usr_abc123xyz",
+		FullName:      "Nguyen Van A",
+		PhoneNumber:   "+84901234567",
+		NationalID:    "012345678901",
+		DateOfBirth:   "1995-01-01",
+		MonthlyIncome: 15_000_000,
+		CreatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
+		UpdatedAt:     time.Date(2026, time.August, 18, 8, 0, 0, 0, time.UTC),
+	}
+	repository := &stubProfileRepository{profile: want}
+
+	got, err := NewService(repository).GetProfile(context.Background(), want.CustomerID)
+	if err != nil {
+		t.Fatalf("GetProfile() error = %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("GetProfile() = %#v, want %#v", got, want)
+	}
+	if repository.getCalls != 1 || repository.gotCustomerID != want.CustomerID {
+		t.Fatalf("repository received customer ID %q in %d calls, want %q in one call",
+			repository.gotCustomerID, repository.getCalls, want.CustomerID)
+	}
+}
+
+func TestServiceGetProfilePropagatesRepositoryErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{name: "not found", err: apperrors.NotFound("Customer profile not found")},
+		{name: "persistence", err: errors.New("dynamodb unavailable")},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			repository := &stubProfileRepository{getErr: test.err}
+
+			got, err := NewService(repository).GetProfile(context.Background(), "usr_abc123xyz")
+			if !errors.Is(err, test.err) {
+				t.Fatalf("GetProfile() error = %v, want %v", err, test.err)
+			}
+			if got != (Profile{}) {
+				t.Fatalf("GetProfile() = %#v, want zero profile", got)
+			}
+			if repository.getCalls != 1 {
+				t.Fatalf("repository calls = %d, want 1", repository.getCalls)
+			}
+		})
 	}
 }
 
