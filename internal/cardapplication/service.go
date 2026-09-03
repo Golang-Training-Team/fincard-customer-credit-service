@@ -58,7 +58,6 @@ func (s *service) SubmitApplication(
 	}
 
 	age := now.Year() - dateOfBirth.Year()
-
 	isMonthBeforeBirthday := now.Month() < dateOfBirth.Month()
 	isSameMonthBeforeDay := now.Month() == dateOfBirth.Month() && now.Day() < dateOfBirth.Day()
 
