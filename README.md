@@ -65,6 +65,7 @@ fincard-customer-credit-service/
 | `GET`       | `/health` | Liveness probe — returns `200` unconditionally | N/A          | `200 {"status":"UP"}`                    | N/A                                       |
 | `GET`       | `/ready`  | Readiness probe — pings DynamoDB (3 s timeout) | N/A          | `200 {"status":"READY","database":"UP"}` | `503 {"status":"DOWN","database":"DOWN"}` |
 | `POST`      | `/v1/customers` | Register the authenticated customer's KYC profile | Customer KYC JSON | `201` customer creation response | `400`, `401`, `403`, `409`, `500` |
+| `GET`       | `/v1/customers/me` | Retrieve the authenticated customer's KYC profile | N/A | `200` customer profile response | `401`, `403`, `404`, `500` |
 
 ---
 
@@ -152,6 +153,27 @@ curl -X POST http://localhost:8080/v1/customers \
   "full_name": "Nguyen Van A",
   "national_id": "012345678901",
   "created_at": "2026-08-17T08:00:00Z"
+}
+```
+
+### Retrieve the Authenticated Customer Profile
+
+```bash
+curl -X GET http://localhost:8080/v1/customers/me \
+  -H "X-User-Id: usr_abc123xyz" \
+  -H "X-User-Roles: customer"
+```
+
+**Response (`200 OK`):**
+
+```json
+{
+  "customer_id": "usr_abc123xyz",
+  "full_name": "Nguyen Van A",
+  "phone_number": "+84901234567",
+  "national_id": "012345678901",
+  "date_of_birth": "1995-01-01",
+  "monthly_income": 15000000
 }
 ```
 

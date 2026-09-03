@@ -18,15 +18,14 @@ All notable changes to this project will be documented in this file.
 - Removed `applicationPersistenceError` code smell in `cardapplication` repository in favor of explicit inline `fmt.Errorf`.
 - Documented that `DecisionBy` is resolved from request context via `helper.UserIDFromContext`.
 
-
 ## [0.12.0] - 2026-08-27
 
 ### Added
 
-- Added new DynamoDB shared data table infrastructure (`shared-data-dynamodb.yaml`).
-- Configured dynamic environment variables substitution (`os.Expand`) and double-quote trimming inside the application configuration loader to correctly parse shared shell variable syntax like `${CONFIG}`.
-- Wired shared data table permissions to the ECS Task Role (`service.yaml`).
-- Updated LocalStack database initialization script to create the shared data table alongside application tables.
+- Added authenticated `GET /v1/customers/me` profile retrieval using the shared customer-role middleware and request-context identity.
+- Added the SD-02 six-field customer profile response with canonical not-found and sanitized internal-error handling.
+- Added service, handler, and router integration tests for profile retrieval, RBAC, and error behavior.
+- Updated OpenAPI and README documentation for the new endpoint.
 
 ## [0.11.0] - 2026-08-27
 

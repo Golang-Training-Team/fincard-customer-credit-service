@@ -16,3 +16,13 @@ type CreateCustomerResponse struct {
 	NationalID string `json:"national_id"`
 	CreatedAt  string `json:"created_at"`
 }
+
+// GetCustomerProfileResponse is returned for the authenticated customer's profile.
+type GetCustomerProfileResponse struct {
+	CustomerID    string `json:"customer_id"`
+	FullName      string `json:"full_name"`
+	PhoneNumber   string `json:"phone_number"`
+	NationalID    string `json:"national_id"`
+	DateOfBirth   string `json:"date_of_birth"`
+	MonthlyIncome int64  `json:"monthly_income"`
+}
