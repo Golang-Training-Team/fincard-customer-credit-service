@@ -95,6 +95,8 @@ func BuildCreatedAtGSISortKey(createdAt time.Time) string {
 }
 
 // CardApplicationToCardItem converts CardApplication to CardApplicationItem.
+//
+//nolint:revive // keep existing name
 func CardApplicationToCardItem(app CardApplication) CardApplicationItem {
 	decisionAt := ""
 	if app.DecisionAt != nil {

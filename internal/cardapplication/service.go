@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// ApplicationSubmitter submits card applications.
+// Service submits card applications.
 type Service interface {
 	SubmitApplication(ctx context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error)
 }
@@ -23,6 +23,8 @@ type service struct {
 }
 
 // NewService creates a card application service.
+//
+//nolint:revive
 func NewService(repository Repository, ruleService cardrule.Service, customerService customer.ProfileService) *service {
 	return &service{
 		repository:      repository,
@@ -33,7 +35,11 @@ func NewService(repository Repository, ruleService cardrule.Service, customerSer
 }
 
 // SubmitApplication runs auto-scoring and persists a new card application.
-func (s *service) SubmitApplication(ctx context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error) {
+//
+//nolint:funlen
+func (s *service) SubmitApplication(
+	ctx context.Context, customerID string, request SubmitApplicationRequest,
+) (CardApplication, error) {
 	now := s.now().UTC()
 
 	rule, err := s.ruleService.GetCardRule(ctx)
@@ -52,7 +58,7 @@ func (s *service) SubmitApplication(ctx context.Context, customerID string, requ
 	}
 
 	age := now.Year() - dateOfBirth.Year()
-	
+
 	isMonthBeforeBirthday := now.Month() < dateOfBirth.Month()
 	isSameMonthBeforeDay := now.Month() == dateOfBirth.Month() && now.Day() < dateOfBirth.Day()
 

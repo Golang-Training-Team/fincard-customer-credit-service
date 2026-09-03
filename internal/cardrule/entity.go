@@ -1,3 +1,4 @@
+// Package cardrule defines the entity and rules logic for card applications.
 package cardrule
 
 // CardRule defines the thresholds for auto-approving a card application.
@@ -9,6 +10,8 @@ type CardRule struct {
 }
 
 // CardRuleItem represents the DynamoDB item for CardRule.
+//
+//nolint:revive
 type CardRuleItem struct {
 	PK                string `dynamodbav:"PK"`
 	SK                string `dynamodbav:"SK"`
