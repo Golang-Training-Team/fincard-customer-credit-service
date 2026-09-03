@@ -31,3 +31,5 @@ dist/
 .go-cache-build
 .claude/
 plan.md
+
+.agents/

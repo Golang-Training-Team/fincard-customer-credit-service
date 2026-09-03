@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 )
 
 type mockServiceRepository struct {
@@ -24,8 +24,11 @@ func (m *mockServiceRepository) CreateCardApplication(ctx context.Context, app *
 func (m *mockServiceRepository) GetCardApplicationByID(_ context.Context, _ string, _ string) (*CardApplication, error) {
 	return nil, nil
 }
-func (m *mockServiceRepository) ListCardApplications(_ context.Context, _ Status, _ int, _ map[string]types.AttributeValue) ([]CardApplication, map[string]types.AttributeValue, error) {
-	return nil, nil, nil
+func (m *mockServiceRepository) ListCardApplicationsByCustomer(_ context.Context, _ string) ([]CardApplication, error) {
+	return nil, nil
+}
+func (m *mockServiceRepository) ListCardApplicationsByStatus(_ context.Context, _ Status) ([]CardApplication, error) {
+	return nil, nil
 }
 func (m *mockServiceRepository) ApproveCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string) error {
 	return nil
@@ -43,20 +46,39 @@ func (m *mockRuleService) GetCardRule(_ context.Context) (cardrule.CardRule, err
 	return m.rule, m.err
 }
 
+type mockProfileService struct {
+	profile customer.Profile
+	err     error
+}
+
+func (m *mockProfileService) CreateProfile(ctx context.Context, input customer.CreateProfileInput) (customer.Profile, error) {
+	return customer.Profile{}, nil
+}
+
+func (m *mockProfileService) GetProfile(_ context.Context, _ string) (customer.Profile, error) {
+	return m.profile, m.err
+}
+
 func TestService_SubmitApplication(t *testing.T) {
 	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
 	defaultRule := cardrule.CardRule{
 		AutoApproveScore:  500, // mockScore is 660, so this allows auto approve
 		ManualReviewScore: 400,
-		MinAge:            21, // mockAge is 21
+		MinAge:            21,        // mockAge is 21
 		MinIncome:         4_000_000, // mockIncome is 4_000_000
+	}
+
+	defaultProfile := customer.Profile{
+		DateOfBirth:   "2005-08-28", // age 21 at 2026-08-28
+		MonthlyIncome: 4_000_000,
 	}
 
 	t.Run("auto approved", func(t *testing.T) {
 		repo := &mockServiceRepository{}
 		ruleService := &mockRuleService{rule: defaultRule}
-		service := NewService(repo, ruleService)
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
 		service.now = func() time.Time { return mockTime }
 
 		input := SubmitApplicationRequest{
@@ -95,7 +117,8 @@ func TestService_SubmitApplication(t *testing.T) {
 			MinIncome:         4_000_000,
 		}
 		ruleService := &mockRuleService{rule: reviewRule}
-		service := NewService(repo, ruleService)
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
 		service.now = func() time.Time { return mockTime }
 
 		app, err := service.SubmitApplication(context.Background(), "cust-1", SubmitApplicationRequest{CreditLimitRequested: 50_000_000})
@@ -118,7 +141,8 @@ func TestService_SubmitApplication(t *testing.T) {
 			MinIncome:         4_000_000,
 		}
 		ruleService := &mockRuleService{rule: strictRule}
-		service := NewService(repo, ruleService)
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
 		service.now = func() time.Time { return mockTime }
 
 		app, err := service.SubmitApplication(context.Background(), "cust-2", SubmitApplicationRequest{CreditLimitRequested: 50_000_000})
@@ -135,7 +159,8 @@ func TestService_SubmitApplication(t *testing.T) {
 		expectedErr := errors.New("db error")
 		repo := &mockServiceRepository{createErr: expectedErr}
 		ruleService := &mockRuleService{rule: defaultRule}
-		service := NewService(repo, ruleService)
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
 		service.now = func() time.Time { return mockTime }
 
 		_, err := service.SubmitApplication(context.Background(), "cust-1", SubmitApplicationRequest{CreditLimitRequested: 50_000_000})

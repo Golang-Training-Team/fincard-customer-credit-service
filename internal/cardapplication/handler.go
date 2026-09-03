@@ -28,6 +28,7 @@ func NewHandler(s Service) *Handler {
 func (h *Handler) SubmitCardApplication(c *gin.Context) {
 	var request SubmitApplicationRequest
 	if err := decodeStrictJSON(c, &request); err != nil {
+		logger.ErrorContext(c.Request.Context(), "failed to decode request", "error", err)
 		apiErr := apperrors.BadRequest("Invalid request format")
 		c.JSON(apiErr.StatusCode(), apiErr)
 		return
@@ -48,6 +49,7 @@ func (h *Handler) SubmitCardApplication(c *gin.Context) {
 
 	application, err := h.service.SubmitApplication(c.Request.Context(), customerID, SubmitApplicationRequest{
 		CreditLimitRequested: request.CreditLimitRequested,
+		MockScore:            request.MockScore,
 	})
 	if err != nil {
 		var apiErr *apperrors.ErrorResponse
