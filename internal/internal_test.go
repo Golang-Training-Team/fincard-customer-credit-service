@@ -249,7 +249,7 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 	router := newTestRouter(&mockDB{})
 
-	bodyBytes, _ := json.Marshal(cardapplication.SubmitApplicationRequest{CreditLimitRequested: 50_000_000})
+	bodyBytes, _ := json.Marshal(cardapplication.SubmitApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 650})
 	request := httptest.NewRequest(http.MethodPost, "/v1/card-applications", bytes.NewBuffer(bodyBytes))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set(constant.UserIDHeader, "customer-1")

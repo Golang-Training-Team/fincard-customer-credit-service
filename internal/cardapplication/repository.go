@@ -54,6 +54,8 @@ type Repository interface {
 }
 
 // DynamoDBClient contains the DynamoDB operations required by the repository.
+//
+//nolint:lll
 type DynamoDBClient interface {
 	PutItem(ctx context.Context, params *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
 	GetItem(ctx context.Context, params *dynamodb.GetItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
