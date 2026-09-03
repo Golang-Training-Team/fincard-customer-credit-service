@@ -10,9 +10,11 @@ services:
       - AWS_DEFAULT_REGION=ap-southeast-1
       - DOCKER_HOST=unix:///var/run/docker.sock
       - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN}
+      - PERSISTENCE=1
     volumes:
       - "./.localstack:/var/lib/localstack"
       - "/var/run/docker.sock:/var/run/docker.sock"
+      - "./scripts/init-local-db.sh:/etc/localstack/init/ready.d/init-local-db.sh"
     healthcheck:
       test:
         [

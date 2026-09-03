@@ -7,6 +7,7 @@ import (
 // SubmitApplicationRequest is the HTTP payload for submitting a card application.
 type SubmitApplicationRequest struct {
 	CreditLimitRequested int64 `json:"credit_limit_requested" binding:"required,gt=0"`
+	MockScore            int   `json:"mock_score" binding:"required,gte=403,lte=706"`
 }
 
 // SubmitApplicationResponse is returned after a card application is submitted.

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/google/uuid"
 )
 
@@ -15,17 +16,19 @@ type Service interface {
 
 // Service implements card application use cases.
 type service struct {
-	repository  Repository
-	ruleService cardrule.Service
-	now         func() time.Time
+	repository      Repository
+	ruleService     cardrule.Service
+	customerService customer.ProfileService
+	now             func() time.Time
 }
 
 // NewService creates a card application service.
-func NewService(repository Repository, ruleService cardrule.Service) *service {
+func NewService(repository Repository, ruleService cardrule.Service, customerService customer.ProfileService) *service {
 	return &service{
-		repository:  repository,
-		ruleService: ruleService,
-		now:         time.Now,
+		repository:      repository,
+		ruleService:     ruleService,
+		customerService: customerService,
+		now:             time.Now,
 	}
 }
 
@@ -38,10 +41,30 @@ func (s *service) SubmitApplication(ctx context.Context, customerID string, requ
 		return CardApplication{}, err
 	}
 
-	// TODO: Replace with customer service to load profile when available.
-	mockScore := 660
-	mockAge := 21
-	mockMonthlyIncome := int64(4_000_000)
+	profile, err := s.customerService.GetProfile(ctx, customerID)
+	if err != nil {
+		return CardApplication{}, err
+	}
+
+	dateOfBirth, err := time.Parse(time.DateOnly, profile.DateOfBirth)
+	if err != nil {
+		return CardApplication{}, err
+	}
+
+	age := now.Year() - dateOfBirth.Year()
+	
+	isMonthBeforeBirthday := now.Month() < dateOfBirth.Month()
+	isSameMonthBeforeDay := now.Month() == dateOfBirth.Month() && now.Day() < dateOfBirth.Day()
+
+	if isMonthBeforeBirthday || isSameMonthBeforeDay {
+		age--
+	}
+
+	// TODO: Replace when score available
+	mockScore := request.MockScore
+	if mockScore == 0 {
+		mockScore = 650
+	}
 
 	var status Status
 	var approvedLimit int64
@@ -49,18 +72,20 @@ func (s *service) SubmitApplication(ctx context.Context, customerID string, requ
 	var decisionBy string
 	var decisionType DecisionType
 
+	system := "SYSTEM"
+
 	switch {
-	case mockAge < rule.MinAge || mockMonthlyIncome < rule.MinIncome:
+	case age < rule.MinAge || profile.MonthlyIncome < rule.MinIncome:
 		status = StatusRejected
 		decisionReason = "Age or income below minimum requirements"
-		decisionBy = "SYSTEM"
+		decisionBy = system
 		decisionType = DecisionTypeAuto
 
 	case mockScore >= rule.AutoApproveScore:
 		status = StatusApproved
-		approvedLimit = min(3*mockMonthlyIncome, request.CreditLimitRequested)
+		approvedLimit = min(3*profile.MonthlyIncome, request.CreditLimitRequested)
 		decisionReason = "Automated rules passed"
-		decisionBy = "SYSTEM"
+		decisionBy = system
 		decisionType = DecisionTypeAuto
 
 	case mockScore >= rule.ManualReviewScore:
@@ -69,8 +94,13 @@ func (s *service) SubmitApplication(ctx context.Context, customerID string, requ
 	default:
 		status = StatusRejected
 		decisionReason = "Automated rules failed"
-		decisionBy = "SYSTEM"
+		decisionBy = system
 		decisionType = DecisionTypeAuto
+	}
+
+	var decisionAt *time.Time
+	if status != StatusUnderReview {
+		decisionAt = &now
 	}
 
 	application := CardApplication{
@@ -78,13 +108,13 @@ func (s *service) SubmitApplication(ctx context.Context, customerID string, requ
 		CustomerID:           customerID,
 		Status:               status,
 		RequestedCreditLimit: request.CreditLimitRequested,
-		MonthlyIncome:        mockMonthlyIncome,
+		MonthlyIncome:        profile.MonthlyIncome,
 		Score:                mockScore,
 		ApprovedCreditLimit:  approvedLimit,
 		DecisionType:         decisionType,
 		DecisionBy:           decisionBy,
 		DecisionReason:       decisionReason,
-		DecisionAt:           &now,
+		DecisionAt:           decisionAt,
 		CreatedAt:            now,
 		UpdatedAt:            now,
 	}

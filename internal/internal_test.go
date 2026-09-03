@@ -218,7 +218,7 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 func TestRouter_CustomerGetAuthorization(t *testing.T) {
 	service := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
-	router := internal.NewRouter(handler.NewHealthHandler(&mockDB{}), customer.NewHandler(service))
+	router := internal.NewRouter(handler.NewHealthHandler(&mockDB{}), customer.NewHandler(service), cardapplication.NewHandler(&mockCardAppService{}))
 
 	tests := []struct {
 		name       string
@@ -277,9 +277,7 @@ func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
 
-			if recorder.Code != test.wantStatus {
-				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
-			}
-		})
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
 	}
 }

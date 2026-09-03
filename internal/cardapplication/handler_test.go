@@ -52,7 +52,7 @@ func TestSubmitCardApplication(t *testing.T) {
 		})
 		r.POST("/card-applications", handler.SubmitCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: 50_000_000})
+		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -80,7 +80,7 @@ func TestSubmitCardApplication(t *testing.T) {
 		r := gin.New()
 		r.POST("/card-applications", handler.SubmitCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: 50_000_000})
+		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -97,7 +97,7 @@ func TestSubmitCardApplication(t *testing.T) {
 		r := gin.New()
 		r.POST("/card-applications", handler.SubmitCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: -100})
+		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: -100, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 

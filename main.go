@@ -76,7 +76,7 @@ func run() error {
 	cardRuleService := cardrule.NewService(cardRuleRepository)
 
 	cardAppRepository := cardapplication.NewRepository(dbClient, envConfig.DynamoDBTable)
-	cardAppService := cardapplication.NewService(cardAppRepository, cardRuleService)
+	cardAppService := cardapplication.NewService(cardAppRepository, cardRuleService, profileService)
 	cardAppHandler := cardapplication.NewHandler(cardAppService)
 
 	router := internal.NewRouter(healthHandler, customerHandler, cardAppHandler)
