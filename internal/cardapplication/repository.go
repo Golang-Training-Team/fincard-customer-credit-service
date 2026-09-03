@@ -195,7 +195,7 @@ func (r *repository) ListCardApplicationsByStatus(
 				Value: BuildStatusGSIPartitionKey(status),
 			},
 		},
-		ScanIndexForward:  aws.Bool(false), // newest first
+		ScanIndexForward: aws.Bool(false), // newest first
 	}
 
 	var applications []CardApplication
