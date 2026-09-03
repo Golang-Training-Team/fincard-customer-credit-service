@@ -10,8 +10,11 @@ import (
 )
 
 // DynamoDBClient is an interface to allow mocking of the DynamoDB client.
+//
+//nolint:lll
 type DynamoDBClient interface {
-	GetItem(ctx context.Context, params *dynamodb.GetItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
+	GetItem(ctx context.Context, params *dynamodb.GetItemInput,
+		optFns ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
 }
 
 // Repository manages persistence for card rules.

@@ -13,6 +13,8 @@ import (
 
 // NewRouter builds the Gin engine with global middleware and mounted routes.
 // health is injected so the readiness probe can use the real DynamoDB client.
+//
+//nolint:lll
 func NewRouter(health *handler.HealthHandler, customerHandler *customer.Handler, cardAppHandler *cardapplication.Handler) http.Handler {
 	r := gin.New()
 

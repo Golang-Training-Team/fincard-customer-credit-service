@@ -26,6 +26,7 @@ func main() {
 	}
 }
 
+//nolint:funlen
 func run() error {
 	configPath := resolveConfigPath()
 	appConfig, err := config.LoadAppConfig(configPath)
