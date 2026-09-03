@@ -104,7 +104,7 @@ func TestRepository_GetCardApplicationByID(t *testing.T) {
 	})
 }
 
-func TestRepository_ListCardApplications(t *testing.T) {
+func TestRepository_ListCardApplicationsByCustomer(t *testing.T) {
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 	t.Run("success", func(t *testing.T) {
 		mockClient := &mockDynamoDBClient{
@@ -120,22 +120,48 @@ func TestRepository_ListCardApplications(t *testing.T) {
 						"UpdatedAt":  &dynamodbtypes.AttributeValueMemberS{Value: nowStr},
 					},
 				},
-				LastEvaluatedKey: map[string]dynamodbtypes.AttributeValue{
-					"GSI1PK": &dynamodbtypes.AttributeValueMemberS{Value: "STATUS#UNDER_REVIEW"},
-				},
+				LastEvaluatedKey: nil, // no more items
 			},
 		}
 		repo := NewRepository(mockClient, "test-table")
 
-		apps, cursor, err := repo.ListCardApplications(context.Background(), StatusUnderReview, 10, nil)
+		apps, err := repo.ListCardApplicationsByCustomer(context.Background(), "cust-1")
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
 		if len(apps) != 1 {
 			t.Fatalf("Expected 1 app, got %v", len(apps))
 		}
-		if len(cursor) == 0 {
-			t.Fatalf("Expected a cursor")
+	})
+}
+
+func TestRepository_ListCardApplicationsByStatus(t *testing.T) {
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	t.Run("success", func(t *testing.T) {
+		mockClient := &mockDynamoDBClient{
+			queryOutput: &dynamodb.QueryOutput{
+				Items: []map[string]dynamodbtypes.AttributeValue{
+					{
+						"PK":         &dynamodbtypes.AttributeValueMemberS{Value: "CUSTOMER#cust-1"},
+						"SK":         &dynamodbtypes.AttributeValueMemberS{Value: "APPLICATION#app-1"},
+						"ID":         &dynamodbtypes.AttributeValueMemberS{Value: "app-1"},
+						"CustomerID": &dynamodbtypes.AttributeValueMemberS{Value: "cust-1"},
+						"Status":     &dynamodbtypes.AttributeValueMemberS{Value: "UNDER_REVIEW"},
+						"CreatedAt":  &dynamodbtypes.AttributeValueMemberS{Value: nowStr},
+						"UpdatedAt":  &dynamodbtypes.AttributeValueMemberS{Value: nowStr},
+					},
+				},
+				LastEvaluatedKey: nil,
+			},
+		}
+		repo := NewRepository(mockClient, "test-table")
+
+		apps, err := repo.ListCardApplicationsByStatus(context.Background(), StatusUnderReview)
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+		if len(apps) != 1 {
+			t.Fatalf("Expected 1 app, got %v", len(apps))
 		}
 	})
 }
