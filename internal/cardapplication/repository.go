@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
@@ -23,8 +24,14 @@ type Repository interface {
 		customerID string,
 	) (*CardApplication, error)
 
-	ListCardApplications(
+	ListCardApplicationsByCustomer(
 		ctx context.Context,
+		customerID string,
+	) ([]CardApplication, error)
+
+	ListCardApplicationsByStatus(
+		ctx context.Context,
+		status Status,
 		limit int,
 		cursor map[string]dynamodbtypes.AttributeValue,
 	) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
@@ -122,10 +129,64 @@ func (r *repository) GetCardApplicationByID(
 	return &app, nil
 }
 
-// ListCardApplications queries card applications by status using GSI1, returning a page of results.
+// ListCardApplicationsByCustomer queries all card applications for a customer.
+// The results are sorted by CreatedAt in descending order (newest first).
+func (r *repository) ListCardApplicationsByCustomer(
+	ctx context.Context,
+	customerID string,
+) ([]CardApplication, error) {
+	queryInput := &dynamodb.QueryInput{
+		TableName:              aws.String(r.tableName),
+		KeyConditionExpression: aws.String("PK = :pk AND begins_with(SK, :skPrefix)"),
+		ExpressionAttributeValues: map[string]dynamodbtypes.AttributeValue{
+			":pk": &dynamodbtypes.AttributeValueMemberS{
+				Value: BuildCustomerPartitionKey(customerID),
+			},
+			":skPrefix": &dynamodbtypes.AttributeValueMemberS{
+				Value: applicationSortKeyPrefix,
+			},
+		},
+	}
+
+	var applications []CardApplication
+
+	for {
+		output, err := r.client.Query(ctx, queryInput)
+		if err != nil {
+			return nil, fmt.Errorf("list application for customer %q: query: %w", customerID, err)
+		}
+
+		for _, rawItem := range output.Items {
+			var item CardApplicationItem
+			if err := attributevalue.UnmarshalMap(rawItem, &item); err != nil {
+				return nil, fmt.Errorf("list application for customer %q: unmarshal item: %w", customerID, err)
+			}
+
+			app, err := CardItemToCardApplication(item)
+			if err != nil {
+				return nil, fmt.Errorf("list application for customer %q: map item: %w", customerID, err)
+			}
+
+			applications = append(applications, app)
+		}
+
+		if len(output.LastEvaluatedKey) == 0 {
+			break
+		}
+		queryInput.ExclusiveStartKey = output.LastEvaluatedKey
+	}
+
+	sort.Slice(applications, func(i, j int) bool {
+		return applications[i].CreatedAt.After(applications[j].CreatedAt)
+	})
+
+	return applications, nil
+}
+
+// ListCardApplicationsByStatus queries card applications by status using GSI1, returning a page of results.
 // cursor is the exclusive start key from the previous page; pass nil for the first page.
 // Returns the next cursor (nil when there are no more pages).
-func (r *repository) ListCardApplications(
+func (r *repository) ListCardApplicationsByStatus(
 	ctx context.Context,
 	status Status,
 	limit int,
@@ -147,19 +208,19 @@ func (r *repository) ListCardApplications(
 
 	output, err := r.client.Query(ctx, queryInput)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list application %q: query GSI1: %w", string(status), err)
+		return nil, nil, fmt.Errorf("list application by status %q: query GSI1: %w", string(status), err)
 	}
 
 	applications := make([]CardApplication, 0, len(output.Items))
 	for _, rawItem := range output.Items {
 		var item CardApplicationItem
 		if err := attributevalue.UnmarshalMap(rawItem, &item); err != nil {
-			return nil, nil, fmt.Errorf("list application %q: unmarshal item: %w", string(status), err)
+			return nil, nil, fmt.Errorf("list application by status %q: unmarshal item: %w", string(status), err)
 		}
 
 		app, err := CardItemToCardApplication(item)
 		if err != nil {
-			return nil, nil, fmt.Errorf("list application %q: map item: %w", string(status), err)
+			return nil, nil, fmt.Errorf("list application by status %q: map item: %w", string(status), err)
 		}
 
 		applications = append(applications, app)
