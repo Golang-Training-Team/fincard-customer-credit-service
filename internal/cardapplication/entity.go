@@ -9,6 +9,7 @@ import (
 // DecisionType indicates whether the credit decision was made automatically or by a credit officer.
 type DecisionType string
 
+// Constants for DecisionType.
 const (
 	DecisionTypeAuto   DecisionType = "AUTO"
 	DecisionTypeManual DecisionType = "MANUAL"
@@ -17,6 +18,7 @@ const (
 // Status represents the lifecycle state of a card application.
 type Status string
 
+// Constants for Status.
 const (
 	StatusUnderReview Status = "UNDER_REVIEW"
 	StatusApproved    Status = "APPROVED"
@@ -47,6 +49,9 @@ type CardApplication struct {
 	UpdatedAt            time.Time
 }
 
+// CardApplicationItem represents a card application as stored in DynamoDB.
+//
+//nolint:revive // keep existing name
 type CardApplicationItem struct {
 	PK                   string `dynamodbav:"PK"`
 	SK                   string `dynamodbav:"SK"`
@@ -67,22 +72,29 @@ type CardApplicationItem struct {
 	UpdatedAt            string `dynamodbav:"UpdatedAt"`
 }
 
+// BuildCustomerPartitionKey builds the partition key for a customer.
 func BuildCustomerPartitionKey(customerID string) string {
 	return customerPartitionKeyPrefix + customerID
 }
 
+// BuildApplicationSortKey builds the sort key for an application.
 func BuildApplicationSortKey(id string) string {
 	return applicationSortKeyPrefix + id
 }
 
+// BuildStatusGSIPartitionKey builds the partition key for the status GSI.
 func BuildStatusGSIPartitionKey(status Status) string {
 	return statusGSIPartitionKeyPrefix + string(status)
 }
 
+// BuildCreatedAtGSISortKey builds the sort key for the created at GSI.
 func BuildCreatedAtGSISortKey(createdAt time.Time) string {
 	return createdAtGSISortKeyPrefix + createdAt.UTC().Format(time.RFC3339Nano)
 }
 
+// CardApplicationToCardItem converts CardApplication to CardApplicationItem.
+//
+//nolint:revive // keep existing name
 func CardApplicationToCardItem(app CardApplication) CardApplicationItem {
 	decisionAt := ""
 	if app.DecisionAt != nil {
@@ -115,6 +127,9 @@ func CardApplicationToCardItem(app CardApplication) CardApplicationItem {
 	}
 }
 
+// CardItemToCardApplication converts CardApplicationItem to CardApplication.
+//
+//nolint:revive // keep existing name
 func CardItemToCardApplication(item CardApplicationItem) (CardApplication, error) {
 	if !strings.HasPrefix(item.SK, applicationSortKeyPrefix) {
 		return CardApplication{}, fmt.Errorf("map card application item: unexpected sort key %q", item.SK)
@@ -122,7 +137,8 @@ func CardItemToCardApplication(item CardApplicationItem) (CardApplication, error
 
 	expectedPK := BuildCustomerPartitionKey(item.CustomerID)
 	if item.PK != expectedPK {
-		return CardApplication{}, fmt.Errorf("map card application item: partition key %q does not match customer ID", item.PK)
+		return CardApplication{}, fmt.Errorf(
+			"map card application item: partition key %q does not match customer ID", item.PK)
 	}
 
 	createdAt, err := time.Parse(time.RFC3339Nano, item.CreatedAt)
