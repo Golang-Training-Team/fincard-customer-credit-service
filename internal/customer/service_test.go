@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Golang-Training-Team/pkg/common/constant"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 )
 
@@ -106,7 +105,7 @@ func TestServiceCreateProfileValidatesDateOfBirth(t *testing.T) {
 
 			_, err := service.CreateProfile(context.Background(), input)
 			var apiErr *apperrors.ErrorResponse
-			if !errors.As(err, &apiErr) || apiErr.Code != string(constant.ValidationError) {
+			if !errors.As(err, &apiErr) || apiErr.Code != string(apperrors.ErrValidation) {
 				t.Fatalf("CreateProfile() error = %v, want validation error", err)
 			}
 			if repository.calls != 0 {

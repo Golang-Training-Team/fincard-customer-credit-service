@@ -15,8 +15,8 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
-	"github.com/Golang-Training-Team/pkg/common/constant"
 	"github.com/Golang-Training-Team/pkg/common/logger"
+	"github.com/Golang-Training-Team/pkg/common/middleware"
 )
 
 // mockDB implements handler.DynamoDBPinger for router-level tests.
@@ -157,10 +157,10 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 		wantStatus int
 		wantCalls  int
 	}{
-		{name: "missing identity", roles: constant.RoleCustomer, wantStatus: http.StatusUnauthorized},
-		{name: "missing role", userID: "customer-1", wantStatus: http.StatusForbidden},
-		{name: "wrong role", userID: "customer-1", roles: constant.RoleCreditOfficer, wantStatus: http.StatusForbidden},
-		{name: "customer role", userID: "customer-1", roles: constant.RoleCustomer, wantStatus: http.StatusCreated, wantCalls: 1},
+	{name: "missing identity", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
+			{name: "missing role", userID: "customer-1", wantStatus: http.StatusForbidden},
+			{name: "wrong role", userID: "customer-1", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusForbidden},
+			{name: "customer role", userID: "customer-1", roles: middleware.RoleCustomer, wantStatus: http.StatusCreated, wantCalls: 1},
 	}
 
 	for _, test := range tests {
@@ -171,10 +171,10 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 			))
 			request.Header.Set("Content-Type", "application/json")
 			if test.userID != "" {
-				request.Header.Set(constant.UserIDHeader, test.userID)
+				request.Header.Set(middleware.UserIDHeader, test.userID)
 			}
 			if test.roles != "" {
-				request.Header.Set(constant.UserRolesHeader, test.roles)
+				request.Header.Set(middleware.UserRolesHeader, test.roles)
 			}
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
@@ -201,10 +201,10 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 		wantStatus int
 		wantCalls  int
 	}{
-		{name: "missing identity", roles: constant.RoleCustomer, wantStatus: http.StatusUnauthorized},
-		{name: "missing role", userID: "usr_abc123xyz", wantStatus: http.StatusForbidden},
-		{name: "wrong role", userID: "usr_abc123xyz", roles: constant.RoleCreditOfficer, wantStatus: http.StatusForbidden},
-		{name: "customer role", userID: "usr_abc123xyz", roles: constant.RoleCustomer, wantStatus: http.StatusOK, wantCalls: 1},
+	{name: "missing identity", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
+			{name: "missing role", userID: "usr_abc123xyz", wantStatus: http.StatusForbidden},
+			{name: "wrong role", userID: "usr_abc123xyz", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusForbidden},
+			{name: "customer role", userID: "usr_abc123xyz", roles: middleware.RoleCustomer, wantStatus: http.StatusOK, wantCalls: 1},
 	}
 
 	for _, test := range tests {
@@ -212,10 +212,10 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 			service.getCalls = 0
 			request := httptest.NewRequest(http.MethodGet, "/v1/customers/me", nil)
 			if test.userID != "" {
-				request.Header.Set(constant.UserIDHeader, test.userID)
+				request.Header.Set(middleware.UserIDHeader, test.userID)
 			}
 			if test.roles != "" {
-				request.Header.Set(constant.UserRolesHeader, test.roles)
+				request.Header.Set(middleware.UserRolesHeader, test.roles)
 			}
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
@@ -238,16 +238,16 @@ func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 		role       string
 		wantStatus int
 	}{
-		{name: "create", path: "/v1/card-applications", role: constant.RoleCustomer, wantStatus: http.StatusCreated},
-		{name: "approve", path: "/v1/card-applications/application-1/approve", role: constant.RoleCreditOfficer, wantStatus: http.StatusOK},
-		{name: "reject", path: "/v1/card-applications/application-1/reject", role: constant.RoleCreditOfficer, wantStatus: http.StatusOK},
+		{name: "create", path: "/v1/card-applications", role: middleware.RoleCustomer, wantStatus: http.StatusCreated},
+		{name: "approve", path: "/v1/card-applications/application-1/approve", role: middleware.RoleCreditOfficer, wantStatus: http.StatusOK},
+		{name: "reject", path: "/v1/card-applications/application-1/reject", role: middleware.RoleCreditOfficer, wantStatus: http.StatusOK},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, test.path, nil)
-			request.Header.Set(constant.UserIDHeader, "customer-1")
-			request.Header.Set(constant.UserRolesHeader, test.role)
+			request.Header.Set(middleware.UserIDHeader, "customer-1")
+			request.Header.Set(middleware.UserRolesHeader, test.role)
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
 

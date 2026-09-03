@@ -7,9 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Golang-Training-Team/pkg/common/constant"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
-	"github.com/Golang-Training-Team/pkg/common/helper"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -40,7 +38,7 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 		return
 	}
 
-	customerID, ok := helper.UserIDFromContext(c.Request.Context())
+	customerID, ok := logger.UserIDFromContext(c.Request.Context())
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)
@@ -59,7 +57,7 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 		var apiErr *apperrors.ErrorResponse
 		if stderrors.As(err, &apiErr) {
 			switch apiErr.Code {
-			case string(constant.Conflict), string(constant.ValidationError):
+			case string(apperrors.ErrConflict), string(apperrors.ErrValidation):
 				c.JSON(apiErr.StatusCode(), apiErr)
 				return
 			}
@@ -82,7 +80,7 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 // GetCustomerProfile returns the authenticated customer's KYC profile.
 func (handler *Handler) GetCustomerProfile(c *gin.Context) {
 	ctx := c.Request.Context()
-	customerID, ok := helper.UserIDFromContext(ctx)
+	customerID, ok := logger.UserIDFromContext(ctx)
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)
@@ -92,7 +90,7 @@ func (handler *Handler) GetCustomerProfile(c *gin.Context) {
 	profile, err := handler.service.GetProfile(ctx, customerID)
 	if err != nil {
 		var apiErr *apperrors.ErrorResponse
-		if stderrors.As(err, &apiErr) && apiErr.Code == string(constant.NotFound) {
+		if stderrors.As(err, &apiErr) && apiErr.Code == string(apperrors.ErrNotFound) {
 			c.JSON(apiErr.StatusCode(), apiErr)
 			return
 		}
