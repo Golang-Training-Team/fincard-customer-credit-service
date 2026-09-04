@@ -231,8 +231,8 @@ func TestListSubmittedCardApplications(t *testing.T) {
 		})
 		r.GET("/card-applications/me", handler.ListSubmittedCardApplications)
 
-		// limit > 20 exceeds max
-		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me?limit=50", nil)
+		// limit < 1 fails min=1 binding
+		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me?limit=-1", nil)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 
