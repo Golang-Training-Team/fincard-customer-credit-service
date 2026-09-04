@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FinCard Customer Credit Service API
-  version: 0.16.0
+  version: 0.17.0
   description: HTTP contract for customer profiles, health probes, and currently registered card-application routes.
 servers:
   - url: /
@@ -231,46 +231,85 @@ paths:
     post:
       operationId: approveCardApplication
       summary: Approve a card application
-      description: Existing placeholder route; FINCARD-36 does not change its behavior.
+      description: Approves a card application in UNDER_REVIEW status after manual review by a credit officer.
       parameters:
         - $ref: "#/components/parameters/ApplicationID"
         - $ref: "#/components/parameters/UserID"
         - $ref: "#/components/parameters/CreditOfficerRoles"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveApplicationRequest"
+            example:
+              customer_id: cust-123
+              credit_limit_approved: 40000000
+              reason: Verified income and documents
       responses:
-        "200":
-          description: Placeholder success response.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StatusResponse"
-              example:
-                status: ok
+        "204":
+          description: Card application approved successfully.
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Application or customer profile not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Application is not in UNDER_REVIEW status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /v1/card-applications/{id}/reject:
     post:
       operationId: rejectCardApplication
       summary: Reject a card application
-      description: Existing placeholder route; FINCARD-36 does not change its behavior.
+      description: Rejects a card application in UNDER_REVIEW status after manual review by a credit officer.
       parameters:
         - $ref: "#/components/parameters/ApplicationID"
         - $ref: "#/components/parameters/UserID"
         - $ref: "#/components/parameters/CreditOfficerRoles"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectApplicationRequest"
+            example:
+              customer_id: cust-123
+              reason: DTI exceeds limit
       responses:
-        "200":
-          description: Placeholder success response.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StatusResponse"
-              example:
-                status: ok
+        "204":
+          description: Card application rejected successfully.
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Application not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Application is not in UNDER_REVIEW status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   parameters:
     CorrelationID:
@@ -524,3 +563,42 @@ components:
           type: string
           description: Cursor token to pass to subsequent query to retrieve the next page of results. Omitted when no more pages exist.
           example: eyJQSyI6IkNVU1RPTUVSI2N1c3QtMSIsIlNLIjoiQVBQTElDQVRJT04jYXBwLTEifQ
+
+    ApproveApplicationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - customer_id
+        - credit_limit_approved
+        - reason
+      properties:
+        customer_id:
+          type: string
+          description: Identifier of the customer who submitted the card application.
+          example: cust-123
+        credit_limit_approved:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Approved credit limit. Must not exceed requested limit and 3x customer monthly income.
+          example: 40000000
+        reason:
+          type: string
+          description: Justification reason for approval.
+          example: Verified income and documents
+
+    RejectApplicationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - customer_id
+        - reason
+      properties:
+        customer_id:
+          type: string
+          description: Identifier of the customer who submitted the card application.
+          example: cust-123
+        reason:
+          type: string
+          description: Justification reason for rejection.
+          example: DTI exceeds limit

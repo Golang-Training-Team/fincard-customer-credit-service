@@ -26,6 +26,14 @@ type mockSubmitter struct {
 	lastCursor     string
 }
 
+func (m *mockSubmitter) ApproveApplication(_ context.Context, _ string, _ ApproveApplicationRequest, _ string) error {
+	return m.err
+}
+
+func (m *mockSubmitter) RejectApplication(_ context.Context, _ string, _ RejectApplicationRequest, _ string) error {
+	return m.err
+}
+
 func (m *mockSubmitter) SubmitApplication(_ context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error) {
 	if m.err != nil {
 		return CardApplication{}, m.err
@@ -329,6 +337,124 @@ func TestListSubmittedCardApplications(t *testing.T) {
 
 		if w.Code != http.StatusInternalServerError {
 			t.Errorf("Expected 500, got %d", w.Code)
+		}
+	})
+}
+
+func TestApproveCardApplication(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("success", func(t *testing.T) {
+		mockService := &mockSubmitter{}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "officer-1")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.POST("/card-applications/:id/approve", handler.ApproveCardApplication)
+
+		bodyBytes, _ := json.Marshal(ApproveApplicationRequest{CustomerID: "cust-1", CreditLimitApproved: 50_000_000, Reason: "Verified income"})
+		req, _ := http.NewRequest(http.MethodPost, "/card-applications/app-1/approve", bytes.NewBuffer(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("Expected 204, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("unauthorized", func(t *testing.T) {
+		mockService := &mockSubmitter{}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.POST("/card-applications/:id/approve", handler.ApproveCardApplication)
+
+		bodyBytes, _ := json.Marshal(ApproveApplicationRequest{CustomerID: "cust-1", CreditLimitApproved: 50_000_000, Reason: "Verified income"})
+		req, _ := http.NewRequest(http.MethodPost, "/card-applications/app-1/approve", bytes.NewBuffer(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("Expected 401, got %d", w.Code)
+		}
+	})
+
+	t.Run("invalid_payload", func(t *testing.T) {
+		mockService := &mockSubmitter{}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "officer-1")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.POST("/card-applications/:id/approve", handler.ApproveCardApplication)
+
+		bodyBytes, _ := json.Marshal(ApproveApplicationRequest{CustomerID: "cust-1", CreditLimitApproved: 0, Reason: ""})
+		req, _ := http.NewRequest(http.MethodPost, "/card-applications/app-1/approve", bytes.NewBuffer(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("Expected 400, got %d", w.Code)
+		}
+	})
+}
+
+func TestRejectCardApplication(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("success", func(t *testing.T) {
+		mockService := &mockSubmitter{}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "officer-1")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.POST("/card-applications/:id/reject", handler.RejectCardApplication)
+
+		bodyBytes, _ := json.Marshal(RejectApplicationRequest{CustomerID: "cust-1", Reason: "DTI too high"})
+		req, _ := http.NewRequest(http.MethodPost, "/card-applications/app-1/reject", bytes.NewBuffer(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("Expected 204, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("invalid_payload", func(t *testing.T) {
+		mockService := &mockSubmitter{}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "officer-1")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.POST("/card-applications/:id/reject", handler.RejectCardApplication)
+
+		bodyBytes, _ := json.Marshal(RejectApplicationRequest{})
+		req, _ := http.NewRequest(http.MethodPost, "/card-applications/app-1/reject", bytes.NewBuffer(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("Expected 400, got %d", w.Code)
 		}
 	})
 }

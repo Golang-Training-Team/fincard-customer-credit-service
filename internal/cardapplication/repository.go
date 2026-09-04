@@ -51,7 +51,6 @@ type Repository interface {
 		ctx context.Context,
 		customerID string,
 		applicationID string,
-		approvedCreditLimit int64,
 		decisionBy string,
 		decisionReason string,
 	) error
@@ -320,7 +319,6 @@ func (r *repository) RejectCardApplication(
 	ctx context.Context,
 	customerID string,
 	applicationID string,
-	_ int64,
 	decisionBy string,
 	decisionReason string,
 ) error {

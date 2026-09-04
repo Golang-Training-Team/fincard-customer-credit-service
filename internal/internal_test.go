@@ -65,6 +65,14 @@ type mockCardAppService struct {
 	listCalls   int
 }
 
+func (m *mockCardAppService) ApproveApplication(_ context.Context, _ string, _ cardapplication.ApproveApplicationRequest, _ string) error {
+	return nil
+}
+
+func (m *mockCardAppService) RejectApplication(_ context.Context, _ string, _ cardapplication.RejectApplicationRequest, _ string) error {
+	return nil
+}
+
 func (m *mockCardAppService) SubmitApplication(ctx context.Context, customerID string, request cardapplication.SubmitApplicationRequest) (cardapplication.CardApplication, error) {
 	m.submitCalls++
 	return cardapplication.CardApplication{ID: "mock-id", CustomerID: customerID}, nil

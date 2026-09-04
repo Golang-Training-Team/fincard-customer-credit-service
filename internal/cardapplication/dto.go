@@ -37,3 +37,16 @@ type ListCardApplicationsResponse struct {
 	Items      []CardApplicationResponse `json:"items"`
 	NextCursor string                    `json:"next_cursor,omitempty"`
 }
+
+// ApproveApplicationRequest is the HTTP payload for approving a card application.
+type ApproveApplicationRequest struct {
+	CustomerID          string `json:"customer_id" binding:"required"`
+	CreditLimitApproved int64  `json:"credit_limit_approved" binding:"required,gt=0"`
+	Reason              string `json:"reason" binding:"required"`
+}
+
+// RejectApplicationRequest is the HTTP payload for rejecting a card application.
+type RejectApplicationRequest struct {
+	CustomerID string `json:"customer_id" binding:"required"`
+	Reason     string `json:"reason" binding:"required"`
+}

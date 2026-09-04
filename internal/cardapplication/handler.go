@@ -144,3 +144,97 @@ func decodeStrictJSON(c *gin.Context, destination any) error {
 	}
 	return nil
 }
+
+// ApproveCardApplication handles the manual approval of a card application.
+func (h *Handler) ApproveCardApplication(c *gin.Context) {
+	id := c.Param("id")
+	if id == "" {
+		apiErr := apperrors.BadRequest("Application ID is required")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	var request ApproveApplicationRequest
+	if err := decodeStrictJSON(c, &request); err != nil {
+		logger.ErrorContext(c.Request.Context(), "failed to decode request", "error", err)
+		apiErr := apperrors.BadRequest("Invalid request format")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	if err := binding.Validator.ValidateStruct(request); err != nil {
+		apiErr := apperrors.FromGinValidation(err)
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	officerID, ok := helper.UserIDFromContext(c.Request.Context())
+	if !ok {
+		apiErr := apperrors.Unauthorized("User is not authenticated")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	err := h.service.ApproveApplication(c.Request.Context(), id, request, officerID)
+	if err != nil {
+		var apiErr *apperrors.ErrorResponse
+		if stderrors.As(err, &apiErr) {
+			c.JSON(apiErr.StatusCode(), apiErr)
+			return
+		}
+
+		logger.ErrorContext(c.Request.Context(), "failed to approve card application", "application_id", id, "error", err)
+		internalErr := apperrors.InternalServerError()
+		c.JSON(internalErr.StatusCode(), internalErr)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// RejectCardApplication handles the manual rejection of a card application.
+func (h *Handler) RejectCardApplication(c *gin.Context) {
+	id := c.Param("id")
+	if id == "" {
+		apiErr := apperrors.BadRequest("Application ID is required")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	var request RejectApplicationRequest
+	if err := decodeStrictJSON(c, &request); err != nil {
+		logger.ErrorContext(c.Request.Context(), "failed to decode request", "error", err)
+		apiErr := apperrors.BadRequest("Invalid request format")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	if err := binding.Validator.ValidateStruct(request); err != nil {
+		apiErr := apperrors.FromGinValidation(err)
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	officerID, ok := helper.UserIDFromContext(c.Request.Context())
+	if !ok {
+		apiErr := apperrors.Unauthorized("User is not authenticated")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	err := h.service.RejectApplication(c.Request.Context(), id, request, officerID)
+	if err != nil {
+		var apiErr *apperrors.ErrorResponse
+		if stderrors.As(err, &apiErr) {
+			c.JSON(apiErr.StatusCode(), apiErr)
+			return
+		}
+
+		logger.ErrorContext(c.Request.Context(), "failed to reject card application", "application_id", id, "error", err)
+		internalErr := apperrors.InternalServerError()
+		c.JSON(internalErr.StatusCode(), internalErr)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
