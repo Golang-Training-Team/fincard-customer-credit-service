@@ -2,7 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
-# [0.15.0] - 2026-08-28
+# [0.16.0] - 2026-09-03
+
+### Added
+
+- Added `GET /v1/card-applications/me` endpoint allowing authenticated customers to list all submitted card applications.
+- Added `ListApplicationsByCustomer` to `cardapplication.Service` wired to the DynamoDB repository adapter.
+- Directly renamed `SubmitApplicationResponse` to `CardApplicationResponse` across the domain, handler, and tests.
+- Updated router, unit, and integration tests for route registration, customer RBAC, and response formatting.
+- Updated `swagger.yaml` contract and `README.md` documentation.
+- Extracted pagination limits (DEFAULT_PAGINATION_LIMIT, MAX_PAGINATION_LIMIT) into environment configuration.
+
+## [0.15.0] - 2026-08-28
 
 ### Added
 

@@ -27,12 +27,16 @@ type Repository interface {
 	ListCardApplicationsByCustomer(
 		ctx context.Context,
 		customerID string,
-	) ([]CardApplication, error)
+		limit int32,
+		cursor map[string]dynamodbtypes.AttributeValue,
+	) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
 
 	ListCardApplicationsByStatus(
 		ctx context.Context,
 		status Status,
-	) ([]CardApplication, error)
+		limit int32,
+		cursor map[string]dynamodbtypes.AttributeValue,
+	) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
 
 	ApproveCardApplication(
 		ctx context.Context,
@@ -65,18 +69,24 @@ type DynamoDBClient interface {
 
 // Repository stores card applications in a DynamoDB single table.
 type repository struct {
-	client    DynamoDBClient
-	tableName string
+	client                 DynamoDBClient
+	tableName              string
+	defaultPaginationLimit int32
+	maxPaginationLimit     int32
 }
 
 // NewRepository creates a DynamoDB-backed card application repository.
 func NewRepository(
 	client DynamoDBClient,
 	tableName string,
+	defaultPaginationLimit int32,
+	maxPaginationLimit int32,
 ) Repository {
 	return &repository{
-		client:    client,
-		tableName: tableName,
+		client:                 client,
+		tableName:              tableName,
+		defaultPaginationLimit: defaultPaginationLimit,
+		maxPaginationLimit:     maxPaginationLimit,
 	}
 }
 
@@ -137,12 +147,15 @@ func (r *repository) GetCardApplicationByID(
 	return &app, nil
 }
 
-// ListCardApplicationsByCustomer queries all card applications for a customer.
-// The results are sorted by CreatedAt in descending order (newest first).
+// ListCardApplicationsByCustomer queries card applications for a customer using pagination.
+// cursor is the exclusive start key from the previous page; pass nil for the first page.
+// Returns the next cursor (nil when there are no more pages).
 func (r *repository) ListCardApplicationsByCustomer(
 	ctx context.Context,
 	customerID string,
-) ([]CardApplication, error) {
+	limit int32,
+	cursor map[string]dynamodbtypes.AttributeValue,
+) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
 	queryInput := &dynamodb.QueryInput{
 		TableName:              aws.String(r.tableName),
 		KeyConditionExpression: aws.String("PK = :pk AND begins_with(SK, :skPrefix)"),
@@ -154,48 +167,53 @@ func (r *repository) ListCardApplicationsByCustomer(
 				Value: applicationSortKeyPrefix,
 			},
 		},
+		ExclusiveStartKey: cursor,
+	}
+	switch {
+	case limit <= 0:
+		queryInput.Limit = aws.Int32(r.defaultPaginationLimit)
+	case limit > r.maxPaginationLimit:
+		queryInput.Limit = aws.Int32(r.maxPaginationLimit)
+	default:
+		queryInput.Limit = aws.Int32(limit)
 	}
 
-	var applications []CardApplication
+	output, err := r.client.Query(ctx, queryInput)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list application for customer %q: query: %w", customerID, err)
+	}
 
-	for {
-		output, err := r.client.Query(ctx, queryInput)
+	applications := make([]CardApplication, 0, len(output.Items))
+	for _, rawItem := range output.Items {
+		var item CardApplicationItem
+		if err := attributevalue.UnmarshalMap(rawItem, &item); err != nil {
+			return nil, nil, fmt.Errorf("list application for customer %q: unmarshal item: %w", customerID, err)
+		}
+
+		app, err := CardItemToCardApplication(item)
 		if err != nil {
-			return nil, fmt.Errorf("list application for customer %q: query: %w", customerID, err)
+			return nil, nil, fmt.Errorf("list application for customer %q: map item: %w", customerID, err)
 		}
 
-		for _, rawItem := range output.Items {
-			var item CardApplicationItem
-			if err := attributevalue.UnmarshalMap(rawItem, &item); err != nil {
-				return nil, fmt.Errorf("list application for customer %q: unmarshal item: %w", customerID, err)
-			}
-
-			app, err := CardItemToCardApplication(item)
-			if err != nil {
-				return nil, fmt.Errorf("list application for customer %q: map item: %w", customerID, err)
-			}
-
-			applications = append(applications, app)
-		}
-
-		if len(output.LastEvaluatedKey) == 0 {
-			break
-		}
-		queryInput.ExclusiveStartKey = output.LastEvaluatedKey
+		applications = append(applications, app)
 	}
 
 	sort.Slice(applications, func(i, j int) bool {
 		return applications[i].CreatedAt.After(applications[j].CreatedAt)
 	})
 
-	return applications, nil
+	return applications, output.LastEvaluatedKey, nil
 }
 
-// ListCardApplicationsByStatus queries card applications by status using GSI1.
+// ListCardApplicationsByStatus queries card applications by status using GSI1, returning a page of results.
+// cursor is the exclusive start key from the previous page; pass nil for the first page.
+// Returns the next cursor (nil when there are no more pages).
 func (r *repository) ListCardApplicationsByStatus(
 	ctx context.Context,
 	status Status,
-) ([]CardApplication, error) {
+	limit int32,
+	cursor map[string]dynamodbtypes.AttributeValue,
+) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
 	queryInput := &dynamodb.QueryInput{
 		TableName:              aws.String(r.tableName),
 		IndexName:              aws.String("GSI1"),
@@ -205,38 +223,39 @@ func (r *repository) ListCardApplicationsByStatus(
 				Value: BuildStatusGSIPartitionKey(status),
 			},
 		},
-		ScanIndexForward: aws.Bool(false), // newest first
+		ExclusiveStartKey: cursor,
+		ScanIndexForward:  aws.Bool(false), // newest first
+	}
+	switch {
+	case limit <= 0:
+		queryInput.Limit = aws.Int32(r.defaultPaginationLimit)
+	case limit > r.maxPaginationLimit:
+		queryInput.Limit = aws.Int32(r.maxPaginationLimit)
+	default:
+		queryInput.Limit = aws.Int32(limit)
 	}
 
-	var applications []CardApplication
+	output, err := r.client.Query(ctx, queryInput)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list application by status %q: query GSI1: %w", string(status), err)
+	}
 
-	for {
-		output, err := r.client.Query(ctx, queryInput)
+	applications := make([]CardApplication, 0, len(output.Items))
+	for _, rawItem := range output.Items {
+		var item CardApplicationItem
+		if err := attributevalue.UnmarshalMap(rawItem, &item); err != nil {
+			return nil, nil, fmt.Errorf("list application by status %q: unmarshal item: %w", string(status), err)
+		}
+
+		app, err := CardItemToCardApplication(item)
 		if err != nil {
-			return nil, fmt.Errorf("list application by status %q: query GSI1: %w", string(status), err)
+			return nil, nil, fmt.Errorf("list application by status %q: map item: %w", string(status), err)
 		}
 
-		for _, rawItem := range output.Items {
-			var item CardApplicationItem
-			if err := attributevalue.UnmarshalMap(rawItem, &item); err != nil {
-				return nil, fmt.Errorf("list application by status %q: unmarshal item: %w", string(status), err)
-			}
-
-			app, err := CardItemToCardApplication(item)
-			if err != nil {
-				return nil, fmt.Errorf("list application by status %q: map item: %w", string(status), err)
-			}
-
-			applications = append(applications, app)
-		}
-
-		if len(output.LastEvaluatedKey) == 0 {
-			break
-		}
-		queryInput.ExclusiveStartKey = output.LastEvaluatedKey
+		applications = append(applications, app)
 	}
 
-	return applications, nil
+	return applications, output.LastEvaluatedKey, nil
 }
 
 // ApproveCardApplication transitions an UNDER_REVIEW application to APPROVED, setting decision fields.

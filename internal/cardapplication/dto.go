@@ -10,8 +10,10 @@ type SubmitApplicationRequest struct {
 	MockScore            int   `json:"mock_score" binding:"required,gte=403,lte=706"`
 }
 
-// SubmitApplicationResponse is returned after a card application is submitted.
-type SubmitApplicationResponse struct {
+// CardApplicationResponse is returned for card application queries and submissions.
+//
+//nolint:revive
+type CardApplicationResponse struct {
 	ID                   string     `json:"id"`
 	CustomerID           string     `json:"customer_id"`
 	Status               string     `json:"status"`
@@ -22,4 +24,16 @@ type SubmitApplicationResponse struct {
 	DecisionReason       string     `json:"decision_reason,omitempty"`
 	DecisionAt           *time.Time `json:"decision_at,omitempty"`
 	CreatedAt            string     `json:"created_at"`
+}
+
+// ListCardApplicationsQuery represents query parameters for listing card applications.
+type ListCardApplicationsQuery struct {
+	Limit  int32  `form:"limit" binding:"omitempty,min=1"`
+	Cursor string `form:"cursor"`
+}
+
+// ListCardApplicationsResponse is the paginated envelope returned to the client.
+type ListCardApplicationsResponse struct {
+	Items      []CardApplicationResponse `json:"items"`
+	NextCursor string                    `json:"next_cursor,omitempty"`
 }

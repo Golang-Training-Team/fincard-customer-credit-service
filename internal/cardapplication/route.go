@@ -14,6 +14,7 @@ func RegisterRoutes(v1 *gin.RouterGroup, handler *Handler) {
 	customerGroup := v1.Group("", shareMiddleware.RequireRoles(constant.RoleCustomer))
 
 	customerGroup.POST("/card-applications", handler.SubmitCardApplication)
+	customerGroup.GET("/card-applications/me", handler.ListSubmittedCardApplications)
 
 	officerGroup := v1.Group("/card-applications/:id", shareMiddleware.RequireRoles(constant.RoleCreditOfficer))
 

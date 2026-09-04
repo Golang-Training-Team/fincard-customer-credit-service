@@ -4,18 +4,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/Golang-Training-Team/pkg/common/helper"
 	"github.com/gin-gonic/gin"
 )
 
-// mockSubmitter implements ApplicationSubmitter for testing.
+// mockSubmitter implements Service for testing.
 type mockSubmitter struct {
-	result CardApplication
-	err    error
+	result         CardApplication
+	err            error
+	listResult     []CardApplication
+	listNextCursor string
+	listErr        error
+	lastLimit      int32
+	lastCursor     string
 }
 
 func (m *mockSubmitter) SubmitApplication(_ context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error) {
@@ -25,6 +33,20 @@ func (m *mockSubmitter) SubmitApplication(_ context.Context, customerID string, 
 	m.result.CustomerID = customerID
 	m.result.RequestedCreditLimit = request.CreditLimitRequested
 	return m.result, nil
+}
+
+func (m *mockSubmitter) ListApplicationsByCustomer(
+	_ context.Context,
+	_ string,
+	limit int32,
+	cursor string,
+) ([]CardApplication, string, error) {
+	m.lastLimit = limit
+	m.lastCursor = cursor
+	if m.listErr != nil {
+		return nil, "", m.listErr
+	}
+	return m.listResult, m.listNextCursor, nil
 }
 
 func TestSubmitCardApplication(t *testing.T) {
@@ -63,7 +85,7 @@ func TestSubmitCardApplication(t *testing.T) {
 			t.Errorf("Expected 201, got %d: %s", w.Code, w.Body.String())
 		}
 
-		var resp SubmitApplicationResponse
+		var resp CardApplicationResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("Failed to unmarshal response: %v", err)
 		}
@@ -106,6 +128,207 @@ func TestSubmitCardApplication(t *testing.T) {
 
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("Expected 400, got %d", w.Code)
+		}
+	})
+}
+
+func TestListSubmittedCardApplications(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	now := time.Now().UTC()
+	t.Run("success_with_applications", func(t *testing.T) {
+		mockService := &mockSubmitter{
+			listResult: []CardApplication{
+				{
+					ID:                   "app-1",
+					CustomerID:           "mock-customer-id",
+					Status:               StatusApproved,
+					RequestedCreditLimit: 50_000_000,
+					ApprovedCreditLimit:  30_000_000,
+					DecisionType:         DecisionTypeAuto,
+					DecisionBy:           "system",
+					DecisionReason:       "Automated rules passed",
+					DecisionAt:           &now,
+					CreatedAt:            now,
+				},
+			},
+			listNextCursor: "encoded-cursor-token",
+		}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.GET("/card-applications/me", handler.ListSubmittedCardApplications)
+
+		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+
+		var resp ListCardApplicationsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("Failed to unmarshal response: %v", err)
+		}
+		if len(resp.Items) != 1 {
+			t.Fatalf("Expected 1 application, got %d", len(resp.Items))
+		}
+		if resp.Items[0].ID != "app-1" || resp.Items[0].CustomerID != "mock-customer-id" {
+			t.Errorf("Unexpected application details: %+v", resp.Items[0])
+		}
+		if resp.Items[0].Status != string(StatusApproved) {
+			t.Errorf("Expected status APPROVED, got %s", resp.Items[0].Status)
+		}
+		if resp.NextCursor != "encoded-cursor-token" {
+			t.Errorf("Expected next_cursor %q, got %q", "encoded-cursor-token", resp.NextCursor)
+		}
+	})
+
+	t.Run("success_with_query_params", func(t *testing.T) {
+		mockService := &mockSubmitter{
+			listResult:     nil,
+			listNextCursor: "",
+		}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.GET("/card-applications/me", handler.ListSubmittedCardApplications)
+
+		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me?limit=15&cursor=some-cursor", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+		if mockService.lastLimit != 15 {
+			t.Errorf("Expected limit 15, got %d", mockService.lastLimit)
+		}
+		if mockService.lastCursor != "some-cursor" {
+			t.Errorf("Expected cursor 'some-cursor', got %q", mockService.lastCursor)
+		}
+	})
+
+	t.Run("invalid_query_params", func(t *testing.T) {
+		handler := NewHandler(&mockSubmitter{})
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.GET("/card-applications/me", handler.ListSubmittedCardApplications)
+
+		// limit > 20 exceeds max
+		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me?limit=50", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Expected 400 Bad Request, got %d", w.Code)
+		}
+	})
+
+	t.Run("success_empty_list", func(t *testing.T) {
+		mockService := &mockSubmitter{
+			listResult: nil,
+		}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.GET("/card-applications/me", handler.ListSubmittedCardApplications)
+
+		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+
+		var resp ListCardApplicationsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("Failed to unmarshal response: %v", err)
+		}
+		if len(resp.Items) != 0 {
+			t.Errorf("Expected 0 items, got %d", len(resp.Items))
+		}
+	})
+
+	t.Run("unauthorized", func(t *testing.T) {
+		handler := NewHandler(&mockSubmitter{})
+		r := gin.New()
+		r.GET("/card-applications/me", handler.ListSubmittedCardApplications)
+
+		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("Expected 401, got %d", w.Code)
+		}
+	})
+
+	t.Run("customer_not_found", func(t *testing.T) {
+		mockService := &mockSubmitter{
+			listErr: apperrors.NotFound("Customer profile not found"),
+		}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.GET("/card-applications/me", handler.ListSubmittedCardApplications)
+
+		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusNotFound {
+			t.Errorf("Expected 404, got %d", w.Code)
+		}
+	})
+
+	t.Run("service_internal_error", func(t *testing.T) {
+		mockService := &mockSubmitter{
+			listErr: errors.New("database connection failure"),
+		}
+		handler := NewHandler(mockService)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.GET("/card-applications/me", handler.ListSubmittedCardApplications)
+
+		req, _ := http.NewRequest(http.MethodGet, "/card-applications/me", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusInternalServerError {
+			t.Errorf("Expected 500, got %d", w.Code)
 		}
 	})
 }

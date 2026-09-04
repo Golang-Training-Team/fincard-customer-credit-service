@@ -66,6 +66,8 @@ fincard-customer-credit-service/
 | `GET`       | `/ready`  | Readiness probe — pings DynamoDB (3 s timeout) | N/A          | `200 {"status":"READY","database":"UP"}` | `503 {"status":"DOWN","database":"DOWN"}` |
 | `POST`      | `/v1/customers` | Register the authenticated customer's KYC profile | Customer KYC JSON | `201` customer creation response | `400`, `401`, `403`, `409`, `500` |
 | `GET`       | `/v1/customers/me` | Retrieve the authenticated customer's KYC profile | N/A | `200` customer profile response | `401`, `403`, `404`, `500` |
+| `POST`      | `/v1/card-applications` | Submit a card application and evaluate auto scoring | Card application JSON | `201` card application response | `400`, `401`, `403`, `500` |
+| `GET`       | `/v1/card-applications/me` | List submitted card applications for authenticated customer | N/A | `200` array of card applications | `401`, `403`, `500` |
 
 ---
 
