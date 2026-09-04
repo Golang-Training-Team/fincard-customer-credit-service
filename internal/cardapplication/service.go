@@ -221,6 +221,15 @@ func (s *service) RejectApplication(
 	req RejectApplicationRequest,
 	decisionBy string,
 ) error {
+	app, err := s.repository.GetCardApplicationByID(ctx, id, req.CustomerID)
+	if err != nil {
+		return err
+	}
+
+	if app.Status != StatusUnderReview {
+		return apperrors.Conflict("Card application is not in UNDER REVIEW status")
+	}
+
 	return s.repository.RejectCardApplication(
 		ctx,
 		req.CustomerID,

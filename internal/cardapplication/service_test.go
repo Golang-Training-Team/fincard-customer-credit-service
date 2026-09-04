@@ -387,11 +387,34 @@ func TestService_ApproveApplication(t *testing.T) {
 			t.Fatal("Expected error due to wrong status")
 		}
 	})
+
+	t.Run("not found", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: nil,
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+			CustomerID:          "cust-1",
+			CreditLimitApproved: 10_000,
+			Reason:              "Looks good",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error when application not found")
+		}
+	})
 }
 
 func TestService_RejectApplication(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		repo := &mockServiceRepository{}
+		repo := &mockServiceRepository{
+			app: &CardApplication{
+				ID:         "app-1",
+				CustomerID: "cust-1",
+				Status:     StatusUnderReview,
+			},
+		}
 		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
 
 		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
@@ -403,4 +426,41 @@ func TestService_RejectApplication(t *testing.T) {
 			t.Fatalf("Unexpected error: %v", err)
 		}
 	})
+
+	t.Run("not found", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: nil,
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
+			CustomerID: "cust-1",
+			Reason:     "DTI high",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error when application not found")
+		}
+	})
+
+	t.Run("not under review", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: &CardApplication{
+				ID:         "app-1",
+				CustomerID: "cust-1",
+				Status:     StatusApproved,
+			},
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
+			CustomerID: "cust-1",
+			Reason:     "DTI high",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error when application not under review")
+		}
+	})
 }
+
