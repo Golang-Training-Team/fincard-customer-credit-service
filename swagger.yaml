@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FinCard Customer Credit Service API
-  version: 0.12.0
+  version: 0.13.0
   description: HTTP contract for customer profiles, health probes, and currently registered card-application routes.
 servers:
   - url: /
@@ -46,11 +46,12 @@ paths:
     post:
       operationId: createCustomerProfile
       summary: Register a customer KYC profile
-      description: Creates the authenticated customer's profile. The customer ID is taken only from gateway identity context.
+      description: Creates the authenticated customer's profile and publishes CustomerRegistered after persistence. Customer identity and email are taken only from trusted gateway context.
       parameters:
         - $ref: "#/components/parameters/CorrelationID"
         - $ref: "#/components/parameters/RequestSource"
         - $ref: "#/components/parameters/UserID"
+        - $ref: "#/components/parameters/UserEmail"
         - $ref: "#/components/parameters/CustomerRoles"
       requestBody:
         required: true
@@ -66,7 +67,7 @@ paths:
               monthly_income: 15000000
       responses:
         "201":
-          description: Customer profile created.
+          description: Customer profile persisted and CustomerRegistered published.
           content:
             application/json:
               schema:
@@ -107,7 +108,14 @@ paths:
                 code: CONFLICT
                 message: Customer profile already exists
         "500":
-          $ref: "#/components/responses/InternalError"
+          description: Unexpected internal failure. If EventBridge publication fails, the profile remains persisted because persistence and publication are not atomic.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: INTERNAL_ERROR
+                message: Internal server error occurred
   /v1/customers/me:
     get:
       operationId: getAuthenticatedCustomerProfile
@@ -237,6 +245,15 @@ components:
       schema:
         type: string
       example: usr_abc123xyz
+    UserEmail:
+      name: X-User-Email
+      in: header
+      required: true
+      description: Authenticated email supplied by API Gateway from the Cognito identity.
+      schema:
+        type: string
+        format: email
+      example: user@example.com
     CustomerRoles:
       name: X-User-Roles
       in: header

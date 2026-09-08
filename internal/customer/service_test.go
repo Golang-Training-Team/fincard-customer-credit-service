@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Golang-Training-Team/pkg/common/constant"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/google/uuid"
 )
 
 type stubProfileRepository struct {
@@ -19,11 +19,15 @@ type stubProfileRepository struct {
 	calls         int
 	getCalls      int
 	gotCustomerID string
+	operations    *[]string
 }
 
 func (repository *stubProfileRepository) CreateCustomerProfile(_ context.Context, profile Profile) error {
 	repository.calls++
 	repository.created = profile
+	if repository.operations != nil {
+		*repository.operations = append(*repository.operations, "repository")
+	}
 	return repository.err
 }
 
@@ -33,11 +37,32 @@ func (repository *stubProfileRepository) GetProfileByCustomerID(_ context.Contex
 	return repository.profile, repository.getErr
 }
 
+type stubCustomerEventPublisher struct {
+	event      RegisteredEvent
+	err        error
+	calls      int
+	operations *[]string
+}
+
+func (publisher *stubCustomerEventPublisher) PublishCustomerRegistered(
+	_ context.Context, event RegisteredEvent,
+) error {
+	publisher.calls++
+	publisher.event = event
+	if publisher.operations != nil {
+		*publisher.operations = append(*publisher.operations, "publisher")
+	}
+	return publisher.err
+}
+
 func TestServiceCreateProfile(t *testing.T) {
-	repository := &stubProfileRepository{}
-	service := NewService(repository)
+	operations := make([]string, 0, 2)
+	repository := &stubProfileRepository{operations: &operations}
+	publisher := &stubCustomerEventPublisher{operations: &operations}
+	service := NewService(repository, publisher)
 	wantTime := time.Date(2026, time.August, 17, 8, 0, 0, 123, time.FixedZone("ICT", 7*60*60))
 	service.now = func() time.Time { return wantTime }
+	service.newEventID = func() string { return "c4b8e21a-9f4a-4a8b-821b-6f8a3c202609" }
 	input := validCreateProfileInput()
 
 	got, err := service.CreateProfile(context.Background(), input)
@@ -56,6 +81,33 @@ func TestServiceCreateProfile(t *testing.T) {
 	if repository.calls != 1 || !reflect.DeepEqual(repository.created, want) {
 		t.Fatalf("repository received %#v in %d calls, want %#v in one call", repository.created, repository.calls, want)
 	}
+	if publisher.calls != 1 {
+		t.Fatalf("publisher calls = %d, want 1", publisher.calls)
+	}
+	eventID, err := uuid.Parse(publisher.event.Metadata.EventID)
+	if err != nil {
+		t.Fatalf("event ID %q is not a valid UUID: %v", publisher.event.Metadata.EventID, err)
+	}
+	if eventID.Version() != 4 {
+		t.Fatalf("event ID version = %d, want UUIDv4", eventID.Version())
+	}
+	if !reflect.DeepEqual(operations, []string{"repository", "publisher"}) {
+		t.Fatalf("operations = %v, want repository then publisher", operations)
+	}
+	wantEvent := RegisteredEvent{
+		Metadata: RegisteredMetadata{
+			EventID: "c4b8e21a-9f4a-4a8b-821b-6f8a3c202609", CorrelationID: input.CorrelationID,
+			Timestamp: wantTime.UTC(), Version: customerRegisteredVersion, SourceService: customerEventSource,
+		},
+		Data: RegisteredData{
+			CustomerID: want.CustomerID, FullName: want.FullName, PhoneNumber: want.PhoneNumber,
+			NationalID: want.NationalID, DateOfBirth: want.DateOfBirth, MonthlyIncome: want.MonthlyIncome,
+			Email: input.Email, CreatedAt: want.CreatedAt,
+		},
+	}
+	if !reflect.DeepEqual(publisher.event, wantEvent) {
+		t.Fatalf("published event = %#v, want %#v", publisher.event, wantEvent)
+	}
 }
 
 func TestServiceCreateProfilePropagatesRepositoryErrors(t *testing.T) {
@@ -70,7 +122,8 @@ func TestServiceCreateProfilePropagatesRepositoryErrors(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			repository := &stubProfileRepository{err: test.err}
-			service := NewService(repository)
+			publisher := &stubCustomerEventPublisher{}
+			service := NewService(repository, publisher)
 
 			_, err := service.CreateProfile(context.Background(), validCreateProfileInput())
 			if !errors.Is(err, test.err) {
@@ -79,7 +132,28 @@ func TestServiceCreateProfilePropagatesRepositoryErrors(t *testing.T) {
 			if repository.calls != 1 {
 				t.Fatalf("repository calls = %d, want 1", repository.calls)
 			}
+			if publisher.calls != 0 {
+				t.Fatalf("publisher calls = %d, want 0", publisher.calls)
+			}
 		})
+	}
+}
+
+func TestServiceCreateProfilePropagatesPublisherErrorAfterPersistence(t *testing.T) {
+	publishErr := errors.New("eventbridge unavailable")
+	repository := &stubProfileRepository{}
+	publisher := &stubCustomerEventPublisher{err: publishErr}
+	service := NewService(repository, publisher)
+
+	profile, err := service.CreateProfile(context.Background(), validCreateProfileInput())
+	if !errors.Is(err, publishErr) {
+		t.Fatalf("CreateProfile() error = %v, want wrapped %v", err, publishErr)
+	}
+	if profile != (Profile{}) {
+		t.Fatalf("CreateProfile() profile = %#v, want zero profile on publication failure", profile)
+	}
+	if repository.calls != 1 || publisher.calls != 1 {
+		t.Fatalf("repository calls = %d, publisher calls = %d; want 1 each", repository.calls, publisher.calls)
 	}
 }
 
@@ -97,7 +171,8 @@ func TestServiceCreateProfileValidatesDateOfBirth(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			repository := &stubProfileRepository{}
-			service := NewService(repository)
+			publisher := &stubCustomerEventPublisher{}
+			service := NewService(repository, publisher)
 			service.now = func() time.Time {
 				return time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC)
 			}
@@ -106,11 +181,14 @@ func TestServiceCreateProfileValidatesDateOfBirth(t *testing.T) {
 
 			_, err := service.CreateProfile(context.Background(), input)
 			var apiErr *apperrors.ErrorResponse
-			if !errors.As(err, &apiErr) || apiErr.Code != string(constant.ValidationError) {
+			if !errors.As(err, &apiErr) || apiErr.Code != string(apperrors.ErrValidation) {
 				t.Fatalf("CreateProfile() error = %v, want validation error", err)
 			}
 			if repository.calls != 0 {
 				t.Fatalf("repository calls = %d, want 0", repository.calls)
+			}
+			if publisher.calls != 0 {
+				t.Fatalf("publisher calls = %d, want 0", publisher.calls)
 			}
 		})
 	}
@@ -118,7 +196,8 @@ func TestServiceCreateProfileValidatesDateOfBirth(t *testing.T) {
 
 func TestServiceCreateProfileAcceptsEighteenthBirthday(t *testing.T) {
 	repository := &stubProfileRepository{}
-	service := NewService(repository)
+	publisher := &stubCustomerEventPublisher{}
+	service := NewService(repository, publisher)
 	service.now = func() time.Time {
 		return time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC)
 	}
@@ -130,6 +209,9 @@ func TestServiceCreateProfileAcceptsEighteenthBirthday(t *testing.T) {
 	}
 	if repository.calls != 1 {
 		t.Fatalf("repository calls = %d, want 1", repository.calls)
+	}
+	if publisher.calls != 1 {
+		t.Fatalf("publisher calls = %d, want 1", publisher.calls)
 	}
 }
 
@@ -146,7 +228,7 @@ func TestServiceGetProfile(t *testing.T) {
 	}
 	repository := &stubProfileRepository{profile: want}
 
-	got, err := NewService(repository).GetProfile(context.Background(), want.CustomerID)
+	got, err := NewService(repository, &stubCustomerEventPublisher{}).GetProfile(context.Background(), want.CustomerID)
 	if err != nil {
 		t.Fatalf("GetProfile() error = %v", err)
 	}
@@ -172,7 +254,7 @@ func TestServiceGetProfilePropagatesRepositoryErrors(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			repository := &stubProfileRepository{getErr: test.err}
 
-			got, err := NewService(repository).GetProfile(context.Background(), "usr_abc123xyz")
+			got, err := NewService(repository, &stubCustomerEventPublisher{}).GetProfile(context.Background(), "usr_abc123xyz")
 			if !errors.Is(err, test.err) {
 				t.Fatalf("GetProfile() error = %v, want %v", err, test.err)
 			}
@@ -190,5 +272,6 @@ func validCreateProfileInput() CreateProfileInput {
 	return CreateProfileInput{
 		CustomerID: "usr_abc123xyz", FullName: "Nguyen Van A", PhoneNumber: "+84901234567",
 		NationalID: "012345678901", DateOfBirth: "1995-01-01", MonthlyIncome: 15000000,
+		Email: "user@example.com", CorrelationID: "772d6ea8-9bf9-4e9c-afd8-0724414b530b",
 	}
 }
