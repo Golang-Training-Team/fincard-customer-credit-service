@@ -14,7 +14,7 @@ Parameters:
 
   ImageUrl:
     Type: String
-    Default: 364077344392.dkr.ecr.ap-southeast-1.amazonaws.com/fincard-customer-credit-service:dev-latest
+    Default: 084140148230.dkr.ecr.ap-southeast-1.amazonaws.com/fincard-customer-credit-service:dev-latest
     Description: ECR Docker Image URL
 
   AppConfigPath:
@@ -107,6 +107,14 @@ Resources:
                     - "${TableArn}/index/*"
                     - TableArn:
                         Fn::ImportValue: !Sub "${AppName}-dynamodb-table-arn-${EnvironmentName}"
+        - PolicyName: EventBridgePublish
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - events:PutEvents
+                Resource: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
       Tags:
         - Key: AppName
           Value: !Ref AppName

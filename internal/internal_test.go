@@ -27,10 +27,12 @@ type mockDB struct {
 type mockProfileCreator struct {
 	calls    int
 	getCalls int
+	input    customer.CreateProfileInput
 }
 
 func (creator *mockProfileCreator) CreateProfile(_ context.Context, input customer.CreateProfileInput) (customer.Profile, error) {
 	creator.calls++
+	creator.input = input
 	return customer.Profile{
 		CustomerID: input.CustomerID,
 		FullName:   input.FullName,
@@ -153,14 +155,16 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 	tests := []struct {
 		name       string
 		userID     string
+		email      string
 		roles      string
 		wantStatus int
 		wantCalls  int
 	}{
-	{name: "missing identity", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
-			{name: "missing role", userID: "customer-1", wantStatus: http.StatusForbidden},
-			{name: "wrong role", userID: "customer-1", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusForbidden},
-			{name: "customer role", userID: "customer-1", roles: middleware.RoleCustomer, wantStatus: http.StatusCreated, wantCalls: 1},
+		{name: "missing identity", email: "user@example.com", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
+		{name: "missing email", userID: "customer-1", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
+		{name: "missing role", userID: "customer-1", email: "user@example.com", wantStatus: http.StatusForbidden},
+		{name: "wrong role", userID: "customer-1", email: "user@example.com", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusForbidden},
+		{name: "customer role", userID: "customer-1", email: "user@example.com", roles: middleware.RoleCustomer, wantStatus: http.StatusCreated, wantCalls: 1},
 	}
 
 	for _, test := range tests {
@@ -176,6 +180,9 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 			if test.roles != "" {
 				request.Header.Set(middleware.UserRolesHeader, test.roles)
 			}
+			if test.email != "" {
+				request.Header.Set(middleware.UserEmailHeader, test.email)
+			}
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
 
@@ -184,6 +191,9 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 			}
 			if creator.calls != test.wantCalls {
 				t.Fatalf("creator calls = %d, want %d", creator.calls, test.wantCalls)
+			}
+			if test.wantCalls == 1 && (creator.input.Email != test.email || creator.input.CorrelationID == "") {
+				t.Fatalf("creator identity input = %#v, want email and generated correlation ID", creator.input)
 			}
 		})
 	}
@@ -201,10 +211,10 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 		wantStatus int
 		wantCalls  int
 	}{
-	{name: "missing identity", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
-			{name: "missing role", userID: "usr_abc123xyz", wantStatus: http.StatusForbidden},
-			{name: "wrong role", userID: "usr_abc123xyz", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusForbidden},
-			{name: "customer role", userID: "usr_abc123xyz", roles: middleware.RoleCustomer, wantStatus: http.StatusOK, wantCalls: 1},
+		{name: "missing identity", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
+		{name: "missing role", userID: "usr_abc123xyz", wantStatus: http.StatusForbidden},
+		{name: "wrong role", userID: "usr_abc123xyz", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusForbidden},
+		{name: "customer role", userID: "usr_abc123xyz", roles: middleware.RoleCustomer, wantStatus: http.StatusOK, wantCalls: 1},
 	}
 
 	for _, test := range tests {

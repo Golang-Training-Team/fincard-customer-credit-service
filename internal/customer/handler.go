@@ -1,6 +1,7 @@
 package customer
 
 import (
+	"context"
 	"encoding/json"
 	stderrors "errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/Golang-Training-Team/pkg/common/logger"
+	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 )
@@ -38,10 +40,9 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 		return
 	}
 
-	customerID, ok := logger.UserIDFromContext(c.Request.Context())
-	if !ok {
-		apiErr := apperrors.Unauthorized("User is not authenticated")
-		c.JSON(apiErr.StatusCode(), apiErr)
+	customerID, userEmail, correlationID, identityErr := registrationIdentity(c.Request.Context())
+	if identityErr != nil {
+		c.JSON(identityErr.StatusCode(), identityErr)
 		return
 	}
 
@@ -52,6 +53,8 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 		NationalID:    request.NationalID,
 		DateOfBirth:   request.DateOfBirth,
 		MonthlyIncome: request.MonthlyIncome,
+		Email:         userEmail,
+		CorrelationID: correlationID,
 	})
 	if err != nil {
 		var apiErr *apperrors.ErrorResponse
@@ -77,10 +80,27 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 	})
 }
 
+func registrationIdentity(ctx context.Context) (string, string, string, *apperrors.ErrorResponse) {
+	customerID, ok := middleware.UserIDFromContext(ctx)
+	if !ok {
+		return "", "", "", apperrors.Unauthorized("User is not authenticated")
+	}
+	userEmail, ok := middleware.UserEmailFromContext(ctx)
+	if !ok {
+		return "", "", "", apperrors.Unauthorized("Authenticated user email is missing")
+	}
+	correlationID, ok := logger.CorrelationIDFromContext(ctx)
+	if !ok {
+		logger.ErrorContext(ctx, "missing correlation ID for customer registration")
+		return "", "", "", apperrors.InternalServerError()
+	}
+	return customerID, userEmail, correlationID, nil
+}
+
 // GetCustomerProfile returns the authenticated customer's KYC profile.
 func (handler *Handler) GetCustomerProfile(c *gin.Context) {
 	ctx := c.Request.Context()
-	customerID, ok := logger.UserIDFromContext(ctx)
+	customerID, ok := middleware.UserIDFromContext(ctx)
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)

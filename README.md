@@ -1,6 +1,6 @@
 # Fincard Customer Credit Service
 
-A RESTful HTTP service written in Go (Go 1.25+) for managing customer credit profiles within the Fincard ecosystem. The service features configuration loading, HTTP routing, a customer profile domain model with a DynamoDB repository adapter, containerized deployment with Docker, CloudFormation templates for AWS infrastructure, and Buildkite CI/CD pipelines.
+A RESTful HTTP service written in Go (Go 1.25+) for managing customer credit profiles within the Fincard ecosystem. The service features configuration loading, HTTP routing, a customer profile domain model with DynamoDB persistence and EventBridge event publication, containerized deployment with Docker, CloudFormation templates for AWS infrastructure, and Buildkite CI/CD pipelines.
 
 Inbound middleware (recovery, tracing, request logging) is provided by the shared [`pkg`](../pkg) module. Only the outbound HTTP tracing transport remains service-local.
 
@@ -127,13 +127,13 @@ make local-down
 make local-db-reset
 ```
 
-Once LocalStack is running, the service connects to it via `AWS_ENDPOINT` configured in `config/dev/settings.cfg`.
+Once LocalStack is running, the DynamoDB and EventBridge clients connect through `AWS_ENDPOINT` configured in `config/local/settings.cfg`.
 
 ---
 
 ## Example Requests
 
-Protected routes receive identity from API Gateway through `X-User-Id` and `X-User-Roles`. The customer ID is never accepted from a request body.
+Protected routes receive identity from API Gateway through `X-User-Id` and `X-User-Roles`. Customer registration also requires the Cognito email propagated as `X-User-Email`. Identity fields are never accepted from the request body.
 
 ### Register a Customer Profile
 
@@ -141,6 +141,7 @@ Protected routes receive identity from API Gateway through `X-User-Id` and `X-Us
 curl -X POST http://localhost:8080/v1/customers \
   -H "Content-Type: application/json" \
   -H "X-User-Id: usr_abc123xyz" \
+  -H "X-User-Email: user@example.com" \
   -H "X-User-Roles: customer" \
   -d '{"full_name":"Nguyen Van A","phone_number":"+84901234567","national_id":"012345678901","date_of_birth":"1995-01-01","monthly_income":15000000}'
 ```
@@ -155,6 +156,10 @@ curl -X POST http://localhost:8080/v1/customers \
   "created_at": "2026-08-17T08:00:00Z"
 }
 ```
+
+After DynamoDB creates the profile, the service publishes one `CustomerRegistered` event to the default EventBridge bus with source `fincard-customer-credit-service`, detail type `CustomerRegistered`, and schema version `1.0`. The event preserves the request correlation ID and includes a distinct UUIDv4 event ID.
+
+Direct DynamoDB and EventBridge publication is not atomic. If publication fails after persistence, the API returns `500 Internal Server Error` without deleting the saved profile or running an application-level retry. Transactional outbox and retry infrastructure are outside FINCARD-38.
 
 ### Retrieve the Authenticated Customer Profile
 
