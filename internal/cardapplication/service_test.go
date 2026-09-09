@@ -370,9 +370,9 @@ func TestService_ApproveApplication(t *testing.T) {
 	t.Run("not under review", func(t *testing.T) {
 		repo := &mockServiceRepository{
 			app: &CardApplication{
-				ID:                   "app-1",
-				CustomerID:           "cust-1",
-				Status:               StatusApproved,
+				ID:         "app-1",
+				CustomerID: "cust-1",
+				Status:     StatusApproved,
 			},
 		}
 		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
@@ -463,4 +463,3 @@ func TestService_RejectApplication(t *testing.T) {
 		}
 	})
 }
-
