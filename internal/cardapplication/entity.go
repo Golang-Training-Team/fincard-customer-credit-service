@@ -89,7 +89,7 @@ func BuildStatusGSIPartitionKey(status Status) string {
 
 // BuildCreatedAtGSISortKey builds the sort key for the created at GSI.
 func BuildCreatedAtGSISortKey(createdAt time.Time) string {
-	return createdAtGSISortKeyPrefix + createdAt.UTC().Format(time.RFC3339Nano)
+	return createdAtGSISortKeyPrefix + createdAt.UTC().Format(time.RFC3339)
 }
 
 // CardApplicationToCardItem converts CardApplication to CardApplicationItem.
