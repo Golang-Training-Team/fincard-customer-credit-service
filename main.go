@@ -57,11 +57,17 @@ func run() error {
 		logger.ErrorContext(context.Background(), "failed to create DynamoDB client", "error", err)
 		return err
 	}
+	eventBridgeClient, err := customer.NewEventBridgeClient(context.Background(), envConfig)
+	if err != nil {
+		logger.ErrorContext(context.Background(), "failed to create EventBridge client", "error", err)
+		return err
+	}
 
 	// 4. Build application dependencies and router.
 	healthHandler := handler.NewHealthHandler(dbClient)
 	profileRepository := customer.NewDynamoDBProfileRepository(dbClient, envConfig.DynamoDBTable)
-	profileService := customer.NewService(profileRepository)
+	eventPublisher := customer.NewEventBridgePublisher(eventBridgeClient)
+	profileService := customer.NewService(profileRepository, eventPublisher)
 	customerHandler := customer.NewHandler(profileService)
 	router := internal.NewRouter(healthHandler, customerHandler)
 
