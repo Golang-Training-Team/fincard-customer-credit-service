@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Golang-Training-Team/pkg/common/helper"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -46,7 +46,7 @@ func TestSubmitCardApplication(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})

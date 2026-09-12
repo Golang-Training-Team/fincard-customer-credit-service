@@ -1,9 +1,9 @@
 package internal_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -262,22 +262,48 @@ func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 		name       string
 		path       string
 		role       string
+		body       string
 		wantStatus int
 	}{
-		{name: "create", path: "/v1/card-applications", role: middleware.RoleCustomer, wantStatus: http.StatusCreated},
-		{name: "approve", path: "/v1/card-applications/application-1/approve", role: middleware.RoleCreditOfficer, wantStatus: http.StatusOK},
-		{name: "reject", path: "/v1/card-applications/application-1/reject", role: middleware.RoleCreditOfficer, wantStatus: http.StatusOK},
+		{
+			name:       "create",
+			path:       "/v1/card-applications",
+			role:       middleware.RoleCustomer,
+			body:       `{"credit_limit_requested":50000000,"mock_score":650}`,
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:       "approve",
+			path:       "/v1/card-applications/application-1/approve",
+			role:       middleware.RoleCreditOfficer,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "reject",
+			path:       "/v1/card-applications/application-1/reject",
+			role:       middleware.RoleCreditOfficer,
+			wantStatus: http.StatusOK,
+		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, test.path, nil)
+			var body io.Reader
+			if test.body != "" {
+				body = strings.NewReader(test.body)
+			}
+			request := httptest.NewRequest(http.MethodPost, test.path, body)
+			if test.body != "" {
+				request.Header.Set("Content-Type", "application/json")
+			}
 			request.Header.Set(middleware.UserIDHeader, "customer-1")
 			request.Header.Set(middleware.UserRolesHeader, test.role)
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
 
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
+			if recorder.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
+			}
+		})
 	}
 }

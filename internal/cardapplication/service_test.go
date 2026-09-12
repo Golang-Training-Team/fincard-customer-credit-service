@@ -33,7 +33,7 @@ func (m *mockServiceRepository) ListCardApplicationsByStatus(_ context.Context, 
 func (m *mockServiceRepository) ApproveCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string) error {
 	return nil
 }
-func (m *mockServiceRepository) RejectCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string) error {
+func (m *mockServiceRepository) RejectCardApplication(_ context.Context, _ string, _ string, _ string, _ string) error {
 	return nil
 }
 

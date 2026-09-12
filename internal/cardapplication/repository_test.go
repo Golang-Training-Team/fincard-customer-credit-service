@@ -193,7 +193,7 @@ func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 		mockClient := &mockDynamoDBClient{}
 		repo := NewRepository(mockClient, "test-table")
 
-		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", 0, "officer-1", "poor credit")
+		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", "officer-1", "poor credit")
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
@@ -205,7 +205,7 @@ func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 		}
 		repo := NewRepository(mockClient, "test-table")
 
-		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", 0, "officer-1", "poor credit")
+		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", "officer-1", "poor credit")
 		if err == nil {
 			t.Fatalf("Expected conflict error")
 		}

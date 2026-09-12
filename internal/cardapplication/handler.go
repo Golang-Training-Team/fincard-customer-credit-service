@@ -8,8 +8,8 @@ import (
 	"time"
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
-	"github.com/Golang-Training-Team/pkg/common/helper"
 	"github.com/Golang-Training-Team/pkg/common/logger"
+	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 )
@@ -40,7 +40,7 @@ func (h *Handler) SubmitCardApplication(c *gin.Context) {
 		return
 	}
 
-	customerID, ok := helper.UserIDFromContext(c.Request.Context())
+	customerID, ok := middleware.UserIDFromContext(c.Request.Context())
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)
