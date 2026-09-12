@@ -46,6 +46,23 @@ func LoadAppConfig(path string) (AppConfig, error) {
 		}
 	}
 
+	// Strip surrounding double quotes from values
+	for k, v := range values {
+		if strings.HasPrefix(v, `"`) && strings.HasSuffix(v, `"`) {
+			values[k] = strings.Trim(v, `"`)
+		}
+	}
+
+	// Expand variables like ${CONFIG} or $APP_NAME
+	for k, v := range values {
+		values[k] = os.Expand(v, func(envVar string) string {
+			if val, ok := values[envVar]; ok {
+				return val
+			}
+			return os.Getenv(envVar)
+		})
+	}
+
 	settings := AppConfig{
 		AppName:     values["APP_NAME"],
 		AppAddr:     values["APP_ADDR"],

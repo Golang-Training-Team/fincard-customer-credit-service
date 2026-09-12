@@ -107,6 +107,12 @@ Resources:
                     - "${TableArn}/index/*"
                     - TableArn:
                         Fn::ImportValue: !Sub "${AppName}-dynamodb-table-arn-${EnvironmentName}"
+                  - Fn::ImportValue: !Sub "fincard-shared-data-dynamodb-table-arn-${EnvironmentName}"
+                  - !Sub
+                    - "${SharedTableArn}/index/*"
+                    - SharedTableArn:
+                        Fn::ImportValue: !Sub "fincard-shared-data-dynamodb-table-arn-${EnvironmentName}"
+
         - PolicyName: EventBridgePublish
           PolicyDocument:
             Version: "2012-10-17"
