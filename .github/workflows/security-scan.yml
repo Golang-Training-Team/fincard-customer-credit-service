@@ -3,7 +3,7 @@ name: Security & Vulnerability Scan
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: [main, master, dev, develop]
+    branches: [main]
 
 jobs:
   trivy-reviewdog:
