@@ -1,0 +1,61 @@
+name: Security & Vulnerability Scan
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "CHANGELOG*"
+      - "VERSION"
+      - ".gitignore"
+      - "LICENSE"
+
+jobs:
+  trivy-reviewdog:
+    name: Trivy Security Review
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # 1. Scan Hardcoded Secrets
+      - name: Scan Hardcoded Secrets
+        uses: reviewdog/action-trivy@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          trivy_command: fs
+          trivy_target: "."
+          trivy_flags: "--scanners secret --severity HIGH,CRITICAL"
+          reporter: github-pr-review
+          level: error
+          filter_mode: added
+
+      # 2. Scan IaC & Misconfigurations
+      - name: Scan IaC & Misconfigurations
+        uses: reviewdog/action-trivy@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          trivy_command: config
+          trivy_target: "."
+          trivy_flags: "--severity HIGH,CRITICAL"
+          reporter: github-pr-review
+          level: warning
+          filter_mode: added
+
+      # 3. Scan Go vulnerabilities
+      - name: Scan Vulnerabilities in Go Dependencies
+        uses: reviewdog/action-trivy@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          trivy_command: fs
+          trivy_target: "."
+          trivy_flags: "--scanners vuln --severity HIGH,CRITICAL"
+          reporter: github-pr-review
+          level: error
+          filter_mode: file

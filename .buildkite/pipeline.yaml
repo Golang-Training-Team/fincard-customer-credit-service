@@ -26,9 +26,14 @@ steps:
     artifact_paths:
       - "dist/app"
 
+  - block: ":rocket: Release to DEV?"
+    key: "release-dev"
+    branches: "feature/*"
+    depends_on: "build"
+
   - group: ":rocket: Deploy DEV"
     key: "deploy-dev"
-    depends_on: "build"
+    depends_on: "release-dev"
     steps:
       - label: ":aws: Prepare ECR"
         key: "dev-ecr"
