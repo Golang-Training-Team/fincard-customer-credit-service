@@ -2,7 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.15.0] - 2026-09-12
+
+### Changed
+
+- Removed `applicationPersistenceError` code smell in `cardapplication` repository in favor of explicit inline `fmt.Errorf`.
+- Documented that `DecisionBy` is resolved from request context via `helper.UserIDFromContext`.
+
 ## [0.14.0] - 2026-09-12
+
+### Added
 
 - Added new DynamoDB shared data table infrastructure (`shared-data-dynamodb.yaml`).
 - Configured dynamic environment variables substitution (`os.Expand`) and double-quote trimming inside the application configuration loader to correctly parse shared shell variable syntax like `${CONFIG}`.
