@@ -149,26 +149,16 @@ func (s *service) CreateCardApplication(
 	}
 
 	if application.Status == StatusApproved && application.DecisionType == DecisionTypeAuto {
-		event := CardApplicationApprovedEvent{
-			Metadata: CardApplicationApprovedMetadata{
-				EventID:       uuid.NewString(),
-				CorrelationID: application.ID,
-				Timestamp:     now,
-				Version:       cardApplicationApprovedVersion,
-				SourceService: cardApplicationEventSource,
-			},
-			Data: CardApplicationApprovedData{
-				CustomerID:          application.CustomerID,
-				ApplicationID:       application.ID,
-				ApprovedCreditLimit: application.ApprovedCreditLimit,
-				MonthlyIncome:       application.MonthlyIncome,
-				Score:               application.Score,
-				DecisionAt:          *application.DecisionAt,
-			},
-		}
-
-		if err := s.eventPublisher.PublishCardApplicationApproved(ctx, event); err != nil {
-			return CardApplication{}, fmt.Errorf("publish card application approved event %q: %w", event.Metadata.EventID, err)
+		if err := s.publishApprovedEvent(
+			ctx,
+			application.CustomerID,
+			application.ID,
+			application.ApprovedCreditLimit,
+			application.MonthlyIncome,
+			application.Score,
+			*application.DecisionAt,
+		); err != nil {
+			return CardApplication{}, err
 		}
 	}
 
@@ -246,30 +236,15 @@ func (s *service) ApproveApplication(
 		return err
 	}
 
-	now := time.Now().UTC()
-	event := CardApplicationApprovedEvent{
-		Metadata: CardApplicationApprovedMetadata{
-			EventID:       uuid.NewString(),
-			CorrelationID: id,
-			Timestamp:     now,
-			Version:       cardApplicationApprovedVersion,
-			SourceService: cardApplicationEventSource,
-		},
-		Data: CardApplicationApprovedData{
-			CustomerID:          req.CustomerID,
-			ApplicationID:       id,
-			ApprovedCreditLimit: req.CreditLimitApproved,
-			MonthlyIncome:       app.MonthlyIncome,
-			Score:               app.Score,
-			DecisionAt:          now,
-		},
-	}
-
-	if err := s.eventPublisher.PublishCardApplicationApproved(ctx, event); err != nil {
-		return fmt.Errorf("publish manual card application approved event %q: %w", event.Metadata.EventID, err)
-	}
-
-	return nil
+	return s.publishApprovedEvent(
+		ctx,
+		req.CustomerID,
+		id,
+		req.CreditLimitApproved,
+		app.MonthlyIncome,
+		app.Score,
+		time.Now().UTC(),
+	)
 }
 
 // RejectApplication rejects a card application after manual review.
@@ -340,4 +315,36 @@ func DecodeCursor(cursorStr string) (map[string]dynamodbtypes.AttributeValue, er
 	}
 
 	return cursor, nil
+}
+
+func (s *service) publishApprovedEvent(
+	ctx context.Context,
+	customerID, applicationID string,
+	approvedCreditLimit, monthlyIncome int64,
+	score int,
+	decisionAt time.Time,
+) error {
+	event := CardApplicationApprovedEvent{
+		Metadata: CardApplicationApprovedMetadata{
+			EventID:       uuid.NewString(),
+			CorrelationID: applicationID,
+			Timestamp:     time.Now().UTC(),
+			Version:       cardApplicationApprovedVersion,
+			SourceService: cardApplicationEventSource,
+		},
+		Data: CardApplicationApprovedData{
+			CustomerID:          customerID,
+			ApplicationID:       applicationID,
+			ApprovedCreditLimit: approvedCreditLimit,
+			MonthlyIncome:       monthlyIncome,
+			Score:               score,
+			DecisionAt:          decisionAt,
+		},
+	}
+
+	if err := s.eventPublisher.PublishCardApplicationApproved(ctx, event); err != nil {
+		return fmt.Errorf("publish card application approved event %q: %w", event.Metadata.EventID, err)
+	}
+
+	return nil
 }
