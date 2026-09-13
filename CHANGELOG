@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-# [0.16.0] - 2026-09-03
+# [0.17.0] - 2026-09-13
 
 ### Added
 
@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file.
 - Updated `swagger.yaml` contract and `README.md` documentation.
 - Extracted pagination limits (DEFAULT_PAGINATION_LIMIT, MAX_PAGINATION_LIMIT) into environment configuration.
 
-## [0.15.0] - 2026-08-28
+# [0.16.0] - 2026-09-12
 
 ### Added
 
@@ -21,15 +21,14 @@ All notable changes to this project will be documented in this file.
 - Fetch card rule configuration (`AutoApproveScore`, `ManualReviewScore`, `MinAge`, `MinIncome`) dynamically from the DynamoDB shared data table.
 - Added fast-fail rejection logic for card applications that do not meet the minimum age or minimum income requirements.
 
-## [0.14.0] - 2026-08-28
+## [0.15.0] - 2026-09-12
 
 ### Changed
 
-- Refactored `cardapplication` repository to use explicit input structs (`ApproveCardApplicationInput`, etc.) instead of long parameter lists.
 - Removed `applicationPersistenceError` code smell in `cardapplication` repository in favor of explicit inline `fmt.Errorf`.
 - Documented that `DecisionBy` is resolved from request context via `helper.UserIDFromContext`.
 
-## [0.13.0] - 2026-08-27
+## [0.14.0] - 2026-09-12
 
 ### Added
 
@@ -37,6 +36,19 @@ All notable changes to this project will be documented in this file.
 - Configured dynamic environment variables substitution (`os.Expand`) and double-quote trimming inside the application configuration loader to correctly parse shared shell variable syntax like `${CONFIG}`.
 - Wired shared data table permissions to the ECS Task Role (`service.yaml`).
 - Updated LocalStack database initialization script to create the shared data table alongside application tables.
+
+## [0.13.0] - 2026-09-03
+
+### Added
+
+- Added post-persistence `CustomerRegistered` publication to the default Amazon EventBridge bus using AWS SDK for Go v2.
+- Added the approved event metadata/profile payload, failed-entry handling, startup client wiring, and least-privilege `events:PutEvents` task-role permission.
+- Added service, adapter, handler, and router tests covering successful publication, no-publish paths, safe failures, and sensitive-data logging constraints.
+
+### Changed
+
+- Updated shared `pkg` usage to its consolidated middleware/errors APIs with trusted `X-User-Email` request-context propagation.
+- Documented that DynamoDB persistence and EventBridge publication are not atomic; publication failure returns HTTP 500 without rolling back the profile.
 
 ## [0.12.0] - 2026-08-27
 
