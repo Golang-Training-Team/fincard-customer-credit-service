@@ -1,4 +1,4 @@
-package handler_test
+package health_test
 
 import (
 	"context"
@@ -11,10 +11,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/gin-gonic/gin"
 
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 )
 
-// mockDB implements handler.DynamoDBPinger.
+// mockDB implements health.DynamoDBPinger.
 type mockDB struct {
 	err error
 }
@@ -26,7 +26,7 @@ func (m *mockDB) ListTables(_ context.Context, _ *dynamodb.ListTablesInput, _ ..
 	return &dynamodb.ListTablesOutput{}, nil
 }
 
-func setupRouter(h *handler.HealthHandler) *gin.Engine {
+func setupRouter(h *health.Handler) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/health", h.Liveness)
@@ -35,7 +35,7 @@ func setupRouter(h *handler.HealthHandler) *gin.Engine {
 }
 
 func TestLiveness(t *testing.T) {
-	h := handler.NewHealthHandler(&mockDB{})
+	h := health.NewHandler(&mockDB{})
 	r := setupRouter(h)
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
@@ -56,7 +56,7 @@ func TestLiveness(t *testing.T) {
 }
 
 func TestReadiness_Success(t *testing.T) {
-	h := handler.NewHealthHandler(&mockDB{})
+	h := health.NewHandler(&mockDB{})
 	r := setupRouter(h)
 
 	req := httptest.NewRequest(http.MethodGet, "/ready", nil)
@@ -77,7 +77,7 @@ func TestReadiness_Success(t *testing.T) {
 }
 
 func TestReadiness_DBDown(t *testing.T) {
-	h := handler.NewHealthHandler(&mockDB{err: errors.New("connection refused")})
+	h := health.NewHandler(&mockDB{err: errors.New("connection refused")})
 	r := setupRouter(h)
 
 	req := httptest.NewRequest(http.MethodGet, "/ready", nil)
@@ -98,7 +98,7 @@ func TestReadiness_DBDown(t *testing.T) {
 }
 
 func TestReadiness_Timeout(t *testing.T) {
-	h := handler.NewHealthHandler(&mockDB{err: context.DeadlineExceeded})
+	h := health.NewHandler(&mockDB{err: context.DeadlineExceeded})
 	r := setupRouter(h)
 
 	req := httptest.NewRequest(http.MethodGet, "/ready", nil)

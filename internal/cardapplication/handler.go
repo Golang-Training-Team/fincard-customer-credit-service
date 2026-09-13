@@ -8,8 +8,8 @@ import (
 	"time"
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
-	"github.com/Golang-Training-Team/pkg/common/helper"
 	"github.com/Golang-Training-Team/pkg/common/logger"
+	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 )
@@ -24,9 +24,9 @@ func NewHandler(s Service) *Handler {
 	return &Handler{service: s}
 }
 
-// SubmitCardApplication handles the submission of a new card application.
-func (h *Handler) SubmitCardApplication(c *gin.Context) {
-	var request SubmitApplicationRequest
+// CreateCardApplication handles the submission of a new card application.
+func (h *Handler) CreateCardApplication(c *gin.Context) {
+	var request CardApplicationRequest
 	if err := decodeStrictJSON(c, &request); err != nil {
 		logger.ErrorContext(c.Request.Context(), "failed to decode request", "error", err)
 		apiErr := apperrors.BadRequest("Invalid request format")
@@ -40,14 +40,14 @@ func (h *Handler) SubmitCardApplication(c *gin.Context) {
 		return
 	}
 
-	customerID, ok := helper.UserIDFromContext(c.Request.Context())
+	customerID, ok := middleware.UserIDFromContext(c.Request.Context())
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)
 		return
 	}
 
-	application, err := h.service.SubmitApplication(c.Request.Context(), customerID, SubmitApplicationRequest{
+	application, err := h.service.CreateCardApplication(c.Request.Context(), customerID, CardApplicationRequest{
 		CreditLimitRequested: request.CreditLimitRequested,
 		MockScore:            request.MockScore,
 	})
@@ -69,7 +69,7 @@ func (h *Handler) SubmitCardApplication(c *gin.Context) {
 
 // ListSubmittedCardApplications returns card applications submitted by the authenticated customer.
 func (h *Handler) ListSubmittedCardApplications(c *gin.Context) {
-	customerID, ok := helper.UserIDFromContext(c.Request.Context())
+	customerID, ok := middleware.UserIDFromContext(c.Request.Context())
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)
@@ -168,7 +168,7 @@ func (h *Handler) ApproveCardApplication(c *gin.Context) {
 		return
 	}
 
-	officerID, ok := helper.UserIDFromContext(c.Request.Context())
+	officerID, ok := middleware.UserIDFromContext(c.Request.Context())
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)
@@ -215,7 +215,7 @@ func (h *Handler) RejectCardApplication(c *gin.Context) {
 		return
 	}
 
-	officerID, ok := helper.UserIDFromContext(c.Request.Context())
+	officerID, ok := middleware.UserIDFromContext(c.Request.Context())
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)

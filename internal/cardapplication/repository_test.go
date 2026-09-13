@@ -46,7 +46,7 @@ func TestRepository_CreateCardApplication(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		mockClient := &mockDynamoDBClient{}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 		err := repo.CreateCardApplication(context.Background(), app)
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
@@ -57,7 +57,7 @@ func TestRepository_CreateCardApplication(t *testing.T) {
 		mockClient := &mockDynamoDBClient{
 			putItemErr: &dynamodbtypes.ConditionalCheckFailedException{},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 		err := repo.CreateCardApplication(context.Background(), app)
 		if err == nil {
 			t.Fatalf("Expected conflict error")
@@ -81,7 +81,7 @@ func TestRepository_GetCardApplicationByID(t *testing.T) {
 				},
 			},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		app, err := repo.GetCardApplicationByID(context.Background(), "app-1", "cust-1")
 		if err != nil {
@@ -98,7 +98,7 @@ func TestRepository_GetCardApplicationByID(t *testing.T) {
 				Item: map[string]dynamodbtypes.AttributeValue{}, // empty map
 			},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		_, err := repo.GetCardApplicationByID(context.Background(), "app-1", "cust-1")
 		if err == nil {
@@ -131,7 +131,7 @@ func TestRepository_ListCardApplicationsByCustomer(t *testing.T) {
 				LastEvaluatedKey: nextKey,
 			},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		apps, cursor, err := repo.ListCardApplicationsByCustomer(context.Background(), "cust-1", 10, nil)
 		if err != nil {
@@ -155,7 +155,7 @@ func TestRepository_ListCardApplicationsByCustomer(t *testing.T) {
 				LastEvaluatedKey: nil,
 			},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		apps, cursor, err := repo.ListCardApplicationsByCustomer(context.Background(), "cust-1", 0, nextKey)
 		if err != nil {
@@ -182,7 +182,7 @@ func TestRepository_ListCardApplicationsByCustomer(t *testing.T) {
 				LastEvaluatedKey: nil,
 			},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		_, _, err := repo.ListCardApplicationsByCustomer(context.Background(), "cust-1", 100, nil)
 		if err != nil {
@@ -218,7 +218,7 @@ func TestRepository_ListCardApplicationsByStatus(t *testing.T) {
 				LastEvaluatedKey: nextKey,
 			},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		apps, cursor, err := repo.ListCardApplicationsByStatus(context.Background(), StatusUnderReview, 25, nil)
 		if err != nil {
@@ -239,7 +239,7 @@ func TestRepository_ListCardApplicationsByStatus(t *testing.T) {
 func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 	t.Run("approve success", func(t *testing.T) {
 		mockClient := &mockDynamoDBClient{}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		err := repo.ApproveCardApplication(context.Background(), "cust-1", "app-1", 50000000, "officer-1", "looks good")
 		if err != nil {
@@ -251,7 +251,7 @@ func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 		mockClient := &mockDynamoDBClient{
 			updateItemErr: &dynamodbtypes.ConditionalCheckFailedException{},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		err := repo.ApproveCardApplication(context.Background(), "cust-1", "app-1", 50000000, "officer-1", "looks good")
 		if err == nil {
@@ -261,7 +261,7 @@ func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 
 	t.Run("reject success", func(t *testing.T) {
 		mockClient := &mockDynamoDBClient{}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", "officer-1", "poor credit")
 		if err != nil {
@@ -273,7 +273,7 @@ func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 		mockClient := &mockDynamoDBClient{
 			updateItemErr: &dynamodbtypes.ConditionalCheckFailedException{},
 		}
-		repo := NewRepository(mockClient, "test-table", 10, 20)
+		repo := NewRepository(mockClient, "test-table")
 
 		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", "officer-1", "poor credit")
 		if err == nil {

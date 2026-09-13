@@ -17,7 +17,7 @@ import (
 
 // Service submits and manages card applications.
 type Service interface {
-	SubmitApplication(ctx context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error)
+	CreateCardApplication(ctx context.Context, customerID string, request CardApplicationRequest) (CardApplication, error)
 	ListApplicationsByCustomer(
 		ctx context.Context,
 		customerID string,
@@ -51,8 +51,8 @@ func NewService(repository Repository, ruleService cardrule.Service, customerSer
 // SubmitApplication runs auto-scoring and persists a new card application.
 //
 //nolint:funlen
-func (s *service) SubmitApplication(
-	ctx context.Context, customerID string, request SubmitApplicationRequest,
+func (s *service) CreateCardApplication(
+	ctx context.Context, customerID string, request CardApplicationRequest,
 ) (CardApplication, error) {
 	now := s.now().UTC()
 
@@ -79,7 +79,6 @@ func (s *service) SubmitApplication(
 		age--
 	}
 
-	// TODO: Replace when score available
 	mockScore := request.MockScore
 	if mockScore == 0 {
 		mockScore = 650

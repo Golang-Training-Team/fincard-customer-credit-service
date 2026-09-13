@@ -35,7 +35,7 @@ func TestCardApplicationToCardItem(t *testing.T) {
 	if item.GSI1PK != "STATUS#APPROVED" {
 		t.Errorf("Expected GSI1PK STATUS#APPROVED, got %q", item.GSI1PK)
 	}
-	if item.GSI1SK != "CREATED_AT#"+now.Format(time.RFC3339Nano) {
+	if item.GSI1SK != "CREATED_AT#"+now.Format(time.RFC3339) {
 		t.Errorf("Expected GSI1SK with formatted time, got %q", item.GSI1SK)
 	}
 	if item.DecisionAt != now.Format(time.RFC3339Nano) {

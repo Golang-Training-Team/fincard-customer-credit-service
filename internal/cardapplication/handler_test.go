@@ -11,7 +11,7 @@ import (
 	"time"
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
-	"github.com/Golang-Training-Team/pkg/common/helper"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -34,7 +34,7 @@ func (m *mockSubmitter) RejectApplication(_ context.Context, _ string, _ RejectA
 	return m.err
 }
 
-func (m *mockSubmitter) SubmitApplication(_ context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error) {
+func (m *mockSubmitter) CreateCardApplication(_ context.Context, customerID string, request CardApplicationRequest) (CardApplication, error) {
 	if m.err != nil {
 		return CardApplication{}, m.err
 	}
@@ -57,7 +57,7 @@ func (m *mockSubmitter) ListApplicationsByCustomer(
 	return m.listResult, m.listNextCursor, nil
 }
 
-func TestSubmitCardApplication(t *testing.T) {
+func TestCreateCardApplication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	t.Run("success_auto_approved", func(t *testing.T) {
@@ -76,13 +76,13 @@ func TestSubmitCardApplication(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
-		r.POST("/card-applications", handler.SubmitCardApplication)
+		r.POST("/card-applications", handler.CreateCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -108,9 +108,9 @@ func TestSubmitCardApplication(t *testing.T) {
 	t.Run("unauthorized", func(t *testing.T) {
 		handler := NewHandler(&mockSubmitter{})
 		r := gin.New()
-		r.POST("/card-applications", handler.SubmitCardApplication)
+		r.POST("/card-applications", handler.CreateCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -125,9 +125,9 @@ func TestSubmitCardApplication(t *testing.T) {
 	t.Run("invalid_payload_negative_limit", func(t *testing.T) {
 		handler := NewHandler(&mockSubmitter{})
 		r := gin.New()
-		r.POST("/card-applications", handler.SubmitCardApplication)
+		r.POST("/card-applications", handler.CreateCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: -100, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: -100, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -166,7 +166,7 @@ func TestListSubmittedCardApplications(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -207,7 +207,7 @@ func TestListSubmittedCardApplications(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -233,7 +233,7 @@ func TestListSubmittedCardApplications(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -257,7 +257,7 @@ func TestListSubmittedCardApplications(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -302,7 +302,7 @@ func TestListSubmittedCardApplications(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -325,7 +325,7 @@ func TestListSubmittedCardApplications(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "mock-customer-id")
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -350,7 +350,7 @@ func TestApproveCardApplication(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "officer-1")
+			ctx := logger.WithUserID(c.Request.Context(), "officer-1")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -391,7 +391,7 @@ func TestApproveCardApplication(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "officer-1")
+			ctx := logger.WithUserID(c.Request.Context(), "officer-1")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -418,7 +418,7 @@ func TestRejectCardApplication(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "officer-1")
+			ctx := logger.WithUserID(c.Request.Context(), "officer-1")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})
@@ -441,7 +441,7 @@ func TestRejectCardApplication(t *testing.T) {
 
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
-			ctx := helper.WithUserID(c.Request.Context(), "officer-1")
+			ctx := logger.WithUserID(c.Request.Context(), "officer-1")
 			c.Request = c.Request.WithContext(ctx)
 			c.Next()
 		})

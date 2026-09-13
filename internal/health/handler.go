@@ -1,5 +1,5 @@
-// Package handler contains HTTP handlers for the service.
-package handler
+// Package health provides HTTP handlers for liveness and readiness probes.
+package health
 
 import (
 	"context"
@@ -18,23 +18,23 @@ type DynamoDBPinger interface {
 	) (*dynamodb.ListTablesOutput, error)
 }
 
-// HealthHandler serves liveness and readiness probes.
-type HealthHandler struct {
+// Handler serves liveness and readiness probes.
+type Handler struct {
 	db DynamoDBPinger
 }
 
-// NewHealthHandler creates a HealthHandler with the given DynamoDB client.
-func NewHealthHandler(db DynamoDBPinger) *HealthHandler {
-	return &HealthHandler{db: db}
+// NewHandler creates a HealthHandler with the given DynamoDB client.
+func NewHandler(db DynamoDBPinger) *Handler {
+	return &Handler{db: db}
 }
 
 // Liveness returns 200 {"status":"UP"} — no dependency check.
-func (h *HealthHandler) Liveness(c *gin.Context) {
+func (h *Handler) Liveness(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "UP"})
 }
 
 // Readiness pings DynamoDB with a 3-second timeout.
-func (h *HealthHandler) Readiness(c *gin.Context) {
+func (h *Handler) Readiness(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
