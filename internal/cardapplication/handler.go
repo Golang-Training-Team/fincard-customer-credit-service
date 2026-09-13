@@ -124,7 +124,7 @@ func toCardApplicationResponse(application CardApplication) CardApplicationRespo
 		DecisionBy:           application.DecisionBy,
 		DecisionReason:       application.DecisionReason,
 		DecisionAt:           application.DecisionAt,
-		CreatedAt:            application.CreatedAt.Format(time.RFC3339Nano),
+		CreatedAt:            application.CreatedAt.Format(time.RFC3339),
 	}
 }
 

@@ -210,11 +210,6 @@ func (r *repository) ListCardApplicationsByCustomer(
 		}
 
 		applications = append(applications, app)
-
-		if len(output.LastEvaluatedKey) == 0 {
-			break
-		}
-		queryInput.ExclusiveStartKey = output.LastEvaluatedKey
 	}
 	return applications, output.LastEvaluatedKey, nil
 }
