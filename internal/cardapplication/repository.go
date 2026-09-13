@@ -10,6 +10,7 @@ import (
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -76,10 +77,19 @@ func (r *repository) CreateCardApplication(ctx context.Context, application *Car
 		return fmt.Errorf("create application %q: marshal item: %w", application.ID, err)
 	}
 
+	cond := expression.AttributeNotExists(expression.Name("PK")).
+		And(expression.AttributeNotExists(expression.Name("SK")))
+	expr, err := expression.NewBuilder().WithCondition(cond).Build()
+	if err != nil {
+		return fmt.Errorf("create application %q: build expression: %w", application.ID, err)
+	}
+
 	_, err = r.client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName:           aws.String(r.tableName),
-		Item:                item,
-		ConditionExpression: aws.String("attribute_not_exists(PK) AND attribute_not_exists(SK)"),
+		TableName:                 aws.String(r.tableName),
+		Item:                      item,
+		ConditionExpression:       expr.Condition(),
+		ExpressionAttributeNames:  expr.Names(),
+		ExpressionAttributeValues: expr.Values(),
 	})
 	if err == nil {
 		return nil
@@ -132,17 +142,18 @@ func (r *repository) ListCardApplicationsByCustomer(
 	ctx context.Context,
 	customerID string,
 ) ([]CardApplication, error) {
+	keyCond := expression.Key("PK").Equal(expression.Value(BuildCustomerPartitionKey(customerID))).
+		And(expression.Key("SK").BeginsWith(applicationSortKeyPrefix))
+	expr, err := expression.NewBuilder().WithKeyCondition(keyCond).Build()
+	if err != nil {
+		return nil, fmt.Errorf("list application for customer %q: build expression: %w", customerID, err)
+	}
+
 	queryInput := &dynamodb.QueryInput{
-		TableName:              aws.String(r.tableName),
-		KeyConditionExpression: aws.String("PK = :pk AND begins_with(SK, :skPrefix)"),
-		ExpressionAttributeValues: map[string]dynamodbtypes.AttributeValue{
-			":pk": &dynamodbtypes.AttributeValueMemberS{
-				Value: BuildCustomerPartitionKey(customerID),
-			},
-			":skPrefix": &dynamodbtypes.AttributeValueMemberS{
-				Value: applicationSortKeyPrefix,
-			},
-		},
+		TableName:                 aws.String(r.tableName),
+		KeyConditionExpression:    expr.KeyCondition(),
+		ExpressionAttributeNames:  expr.Names(),
+		ExpressionAttributeValues: expr.Values(),
 	}
 
 	var applications []CardApplication
@@ -185,16 +196,19 @@ func (r *repository) ListCardApplicationsByStatus(
 	ctx context.Context,
 	status Status,
 ) ([]CardApplication, error) {
+	keyCond := expression.Key("GSI1PK").Equal(expression.Value(BuildStatusGSIPartitionKey(status)))
+	expr, err := expression.NewBuilder().WithKeyCondition(keyCond).Build()
+	if err != nil {
+		return nil, fmt.Errorf("list application by status %q: build expression: %w", string(status), err)
+	}
+
 	queryInput := &dynamodb.QueryInput{
-		TableName:              aws.String(r.tableName),
-		IndexName:              aws.String("GSI1"),
-		KeyConditionExpression: aws.String("GSI1PK = :gsi1pk"),
-		ExpressionAttributeValues: map[string]dynamodbtypes.AttributeValue{
-			":gsi1pk": &dynamodbtypes.AttributeValueMemberS{
-				Value: BuildStatusGSIPartitionKey(status),
-			},
-		},
-		ScanIndexForward: aws.Bool(false), // newest first
+		TableName:                 aws.String(r.tableName),
+		IndexName:                 aws.String("GSI1"),
+		KeyConditionExpression:    expr.KeyCondition(),
+		ExpressionAttributeNames:  expr.Names(),
+		ExpressionAttributeValues: expr.Values(),
+		ScanIndexForward:          aws.Bool(false), // newest first
 	}
 
 	var applications []CardApplication
@@ -240,9 +254,21 @@ func (r *repository) ApproveCardApplication(
 ) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
-	approvedCreditLimitAV, err := attributevalue.Marshal(approvedCreditLimit)
+	cond := expression.AttributeExists(expression.Name("PK")).
+		And(expression.Name("Status").Equal(expression.Value(string(StatusUnderReview))))
+
+	update := expression.Set(expression.Name("Status"), expression.Value(string(StatusApproved))).
+		Set(expression.Name("GSI1PK"), expression.Value(BuildStatusGSIPartitionKey(StatusApproved))).
+		Set(expression.Name("ApprovedCreditLimit"), expression.Value(approvedCreditLimit)).
+		Set(expression.Name("DecisionType"), expression.Value(string(DecisionTypeManual))).
+		Set(expression.Name("DecisionBy"), expression.Value(decisionBy)).
+		Set(expression.Name("DecisionReason"), expression.Value(decisionReason)).
+		Set(expression.Name("DecisionAt"), expression.Value(now)).
+		Set(expression.Name("UpdatedAt"), expression.Value(now))
+
+	expr, err := expression.NewBuilder().WithCondition(cond).WithUpdate(update).Build()
 	if err != nil {
-		return fmt.Errorf("approve application %q: marshal approved credit limit: %w", applicationID, err)
+		return fmt.Errorf("approve application %q: build expression: %w", applicationID, err)
 	}
 
 	_, err = r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
@@ -251,31 +277,10 @@ func (r *repository) ApproveCardApplication(
 			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(customerID)},
 			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(applicationID)},
 		},
-		ConditionExpression: aws.String("attribute_exists(PK) AND #status = :under_review"),
-		UpdateExpression: aws.String(
-			"SET #status = :approved, " +
-				"GSI1PK = :gsi1pk, " +
-				"ApprovedCreditLimit = :approvedCreditLimit, " +
-				"DecisionType = :decisionType, " +
-				"DecisionBy = :decisionBy, " +
-				"DecisionReason = :decisionReason, " +
-				"DecisionAt = :decisionAt, " +
-				"UpdatedAt = :updatedAt",
-		),
-		ExpressionAttributeNames: map[string]string{
-			"#status": "Status",
-		},
-		ExpressionAttributeValues: map[string]dynamodbtypes.AttributeValue{
-			":under_review":        &dynamodbtypes.AttributeValueMemberS{Value: string(StatusUnderReview)},
-			":approved":            &dynamodbtypes.AttributeValueMemberS{Value: string(StatusApproved)},
-			":gsi1pk":              &dynamodbtypes.AttributeValueMemberS{Value: BuildStatusGSIPartitionKey(StatusApproved)},
-			":approvedCreditLimit": approvedCreditLimitAV,
-			":decisionType":        &dynamodbtypes.AttributeValueMemberS{Value: string(DecisionTypeManual)},
-			":decisionBy":          &dynamodbtypes.AttributeValueMemberS{Value: decisionBy},
-			":decisionReason":      &dynamodbtypes.AttributeValueMemberS{Value: decisionReason},
-			":decisionAt":          &dynamodbtypes.AttributeValueMemberS{Value: now},
-			":updatedAt":           &dynamodbtypes.AttributeValueMemberS{Value: now},
-		},
+		ConditionExpression:       expr.Condition(),
+		UpdateExpression:          expr.Update(),
+		ExpressionAttributeNames:  expr.Names(),
+		ExpressionAttributeValues: expr.Values(),
 	})
 	if err == nil {
 		return nil
@@ -300,35 +305,32 @@ func (r *repository) RejectCardApplication(
 ) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
-	_, err := r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+	cond := expression.AttributeExists(expression.Name("PK")).
+		And(expression.Name("Status").Equal(expression.Value(string(StatusUnderReview))))
+
+	update := expression.Set(expression.Name("Status"), expression.Value(string(StatusRejected))).
+		Set(expression.Name("GSI1PK"), expression.Value(BuildStatusGSIPartitionKey(StatusRejected))).
+		Set(expression.Name("DecisionType"), expression.Value(string(DecisionTypeManual))).
+		Set(expression.Name("DecisionBy"), expression.Value(decisionBy)).
+		Set(expression.Name("DecisionReason"), expression.Value(decisionReason)).
+		Set(expression.Name("DecisionAt"), expression.Value(now)).
+		Set(expression.Name("UpdatedAt"), expression.Value(now))
+
+	expr, err := expression.NewBuilder().WithCondition(cond).WithUpdate(update).Build()
+	if err != nil {
+		return fmt.Errorf("reject application %q: build expression: %w", applicationID, err)
+	}
+
+	_, err = r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(r.tableName),
 		Key: map[string]dynamodbtypes.AttributeValue{
 			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(customerID)},
 			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(applicationID)},
 		},
-		ConditionExpression: aws.String("attribute_exists(PK) AND #status = :under_review"),
-		UpdateExpression: aws.String(
-			"SET #status = :rejected, " +
-				"GSI1PK = :gsi1pk, " +
-				"DecisionType = :decisionType, " +
-				"DecisionBy = :decisionBy, " +
-				"DecisionReason = :decisionReason, " +
-				"DecisionAt = :decisionAt, " +
-				"UpdatedAt = :updatedAt",
-		),
-		ExpressionAttributeNames: map[string]string{
-			"#status": "Status",
-		},
-		ExpressionAttributeValues: map[string]dynamodbtypes.AttributeValue{
-			":under_review":   &dynamodbtypes.AttributeValueMemberS{Value: string(StatusUnderReview)},
-			":rejected":       &dynamodbtypes.AttributeValueMemberS{Value: string(StatusRejected)},
-			":gsi1pk":         &dynamodbtypes.AttributeValueMemberS{Value: BuildStatusGSIPartitionKey(StatusRejected)},
-			":decisionType":   &dynamodbtypes.AttributeValueMemberS{Value: string(DecisionTypeManual)},
-			":decisionBy":     &dynamodbtypes.AttributeValueMemberS{Value: decisionBy},
-			":decisionReason": &dynamodbtypes.AttributeValueMemberS{Value: decisionReason},
-			":decisionAt":     &dynamodbtypes.AttributeValueMemberS{Value: now},
-			":updatedAt":      &dynamodbtypes.AttributeValueMemberS{Value: now},
-		},
+		ConditionExpression:       expr.Condition(),
+		UpdateExpression:          expr.Update(),
+		ExpressionAttributeNames:  expr.Names(),
+		ExpressionAttributeValues: expr.Values(),
 	})
 	if err == nil {
 		return nil

@@ -12,7 +12,8 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/eventbridge"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store"
 	"github.com/Golang-Training-Team/pkg/common/logger"
@@ -33,16 +34,10 @@ func run() error {
 	}
 	envConfig := config.LoadEnvConfig(appConfig.RawSettings())
 
-	commonLogger, err := logger.New(logger.Config{
-		Level:  slog.LevelDebug,
-		Output: os.Stdout,
-	})
-	if err != nil {
+	if err := initLogger(); err != nil {
 		logger.ErrorContext(context.Background(), "failed to initialize logger", "error", err)
 		return err
 	}
-
-	logger.SetDefault(commonLogger)
 	if err := envConfig.Validate(); err != nil {
 		logger.ErrorContext(context.Background(), "invalid environment config", "error", err)
 		return err
@@ -57,21 +52,23 @@ func run() error {
 		logger.ErrorContext(context.Background(), "failed to create DynamoDB client", "error", err)
 		return err
 	}
-	eventBridgeClient, err := customer.NewEventBridgeClient(context.Background(), envConfig)
+
+	// 4. Initialize EventBridge client.
+	eventBridgeClient, err := eventbridge.NewClient(context.Background(), envConfig)
 	if err != nil {
 		logger.ErrorContext(context.Background(), "failed to create EventBridge client", "error", err)
 		return err
 	}
 
-	// 4. Build application dependencies and router.
-	healthHandler := handler.NewHealthHandler(dbClient)
+	// 5. Build application dependencies and router.
+	healthHandler := health.NewHandler(dbClient)
 	profileRepository := customer.NewDynamoDBProfileRepository(dbClient, envConfig.DynamoDBTable)
 	eventPublisher := customer.NewEventBridgePublisher(eventBridgeClient)
 	profileService := customer.NewService(profileRepository, eventPublisher)
 	customerHandler := customer.NewHandler(profileService)
 	router := internal.NewRouter(healthHandler, customerHandler)
 
-	// 5. Start HTTP server with slowloris protection.
+	// 6. Start HTTP server with slowloris protection.
 	srv := &http.Server{
 		Addr:              appConfig.AppAddr,
 		Handler:           router,
@@ -100,4 +97,16 @@ func resolveConfigPath() string {
 		env = "local"
 	}
 	return fmt.Sprintf("config/%s/settings.cfg", env)
+}
+
+func initLogger() error {
+	commonLogger, err := logger.New(logger.Config{
+		Level:  slog.LevelDebug,
+		Output: os.Stdout,
+	})
+	if err != nil {
+		return err
+	}
+	logger.SetDefault(commonLogger)
+	return nil
 }
