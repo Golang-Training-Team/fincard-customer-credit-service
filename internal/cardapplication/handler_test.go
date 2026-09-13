@@ -12,13 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// mockSubmitter implements ApplicationSubmitter for testing.
+// mockSubmitter implements Service for testing.
 type mockSubmitter struct {
 	result CardApplication
 	err    error
 }
 
-func (m *mockSubmitter) SubmitApplication(_ context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error) {
+func (m *mockSubmitter) CreateCardApplication(_ context.Context, customerID string, request CardApplicationRequest) (CardApplication, error) {
 	if m.err != nil {
 		return CardApplication{}, m.err
 	}
@@ -52,7 +52,7 @@ func TestSubmitCardApplication(t *testing.T) {
 		})
 		r.POST("/card-applications", handler.SubmitCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -63,7 +63,7 @@ func TestSubmitCardApplication(t *testing.T) {
 			t.Errorf("Expected 201, got %d: %s", w.Code, w.Body.String())
 		}
 
-		var resp SubmitApplicationResponse
+		var resp CardApplicationResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("Failed to unmarshal response: %v", err)
 		}
@@ -80,7 +80,7 @@ func TestSubmitCardApplication(t *testing.T) {
 		r := gin.New()
 		r.POST("/card-applications", handler.SubmitCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -97,7 +97,7 @@ func TestSubmitCardApplication(t *testing.T) {
 		r := gin.New()
 		r.POST("/card-applications", handler.SubmitCardApplication)
 
-		bodyBytes, _ := json.Marshal(SubmitApplicationRequest{CreditLimitRequested: -100, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: -100, MockScore: 700})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 

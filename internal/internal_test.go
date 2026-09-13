@@ -14,12 +14,18 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
-
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/Golang-Training-Team/pkg/common/middleware"
 )
+
+type mockCardAppService struct{}
+
+func (m *mockCardAppService) CreateCardApplication(_ context.Context, _ string, _ cardapplication.CardApplicationRequest) (cardapplication.CardApplication, error) {
+	return cardapplication.CardApplication{ID: "mock-id"}, nil
+}
 
 // mockDB implements health.DynamoDBPinger for router-level tests.
 type mockDB struct {
@@ -64,7 +70,11 @@ func (m *mockDB) ListTables(_ context.Context, _ *dynamodb.ListTablesInput, _ ..
 
 func newTestRouter(db health.DynamoDBPinger) http.Handler {
 	gin.SetMode(gin.TestMode)
-	return internal.NewRouter(health.NewHandler(db), customer.NewHandler(&mockProfileCreator{}), nil)
+	return internal.NewRouter(
+		health.NewHandler(db),
+		customer.NewHandler(&mockProfileCreator{}),
+		cardapplication.NewHandler(&mockCardAppService{}),
+	)
 }
 
 func TestRouter_HealthRegistered(t *testing.T) {
@@ -152,7 +162,11 @@ func TestRouter_MiddlewareExecutesOnProbes(t *testing.T) {
 func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 	creator := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
-	router := internal.NewRouter(health.NewHandler(&mockDB{}), customer.NewHandler(creator))
+	router := internal.NewRouter(
+		health.NewHandler(&mockDB{}),
+		customer.NewHandler(creator),
+		cardapplication.NewHandler(&mockCardAppService{}),
+	)
 
 	tests := []struct {
 		name       string
@@ -204,7 +218,11 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 func TestRouter_CustomerGetAuthorization(t *testing.T) {
 	service := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
-	router := internal.NewRouter(health.NewHandler(&mockDB{}), customer.NewHandler(service))
+	router := internal.NewRouter(
+		health.NewHandler(&mockDB{}),
+		customer.NewHandler(service),
+		cardapplication.NewHandler(&mockCardAppService{}),
+	)
 
 	tests := []struct {
 		name       string

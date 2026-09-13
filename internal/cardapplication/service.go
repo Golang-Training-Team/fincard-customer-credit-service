@@ -11,7 +11,7 @@ import (
 
 // Service submits card applications.
 type Service interface {
-	CreateCardApplication(ctx context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error)
+	CreateCardApplication(ctx context.Context, customerID string, request CardApplicationRequest) (CardApplication, error)
 }
 
 // Service implements card application use cases.
@@ -38,7 +38,7 @@ func NewService(repository Repository, ruleService cardrule.Service, customerSer
 //
 //nolint:funlen
 func (s *service) CreateCardApplication(
-	ctx context.Context, customerID string, request SubmitApplicationRequest,
+	ctx context.Context, customerID string, request CardApplicationRequest,
 ) (CardApplication, error) {
 	now := s.now().UTC()
 

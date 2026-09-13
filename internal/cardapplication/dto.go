@@ -4,14 +4,18 @@ import (
 	"time"
 )
 
-// SubmitApplicationRequest is the HTTP payload for submitting a card application.
-type SubmitApplicationRequest struct {
+// CardApplicationRequest is the HTTP payload for submitting a card application.
+//
+//nolint:revive
+type CardApplicationRequest struct {
 	CreditLimitRequested int64 `json:"credit_limit_requested" binding:"required,gt=0"`
 	MockScore            int   `json:"mock_score" binding:"required,gte=403,lte=706"`
 }
 
-// SubmitApplicationResponse is returned after a card application is submitted.
-type SubmitApplicationResponse struct {
+// CardApplicationResponse is returned after a card application.
+//
+//nolint:revive
+type CardApplicationResponse struct {
 	ID                   string     `json:"id"`
 	CustomerID           string     `json:"customer_id"`
 	Status               string     `json:"status"`
