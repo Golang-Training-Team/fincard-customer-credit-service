@@ -51,7 +51,6 @@ type Repository interface {
 		ctx context.Context,
 		customerID string,
 		applicationID string,
-		approvedCreditLimit int64,
 		decisionBy string,
 		decisionReason string,
 	) error
@@ -175,7 +174,9 @@ func (r *repository) ListCardApplicationsByCustomer(
 	limit int32,
 	cursor map[string]dynamodbtypes.AttributeValue,
 ) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
-	keyCond := expression.Key("PK").Equal(expression.Value(BuildCustomerPartitionKey(customerID))).And(expression.Key("SK").BeginsWith(applicationSortKeyPrefix))
+	pkCond := expression.Key("PK").Equal(expression.Value(BuildCustomerPartitionKey(customerID)))
+	skCond := expression.Key("SK").BeginsWith(applicationSortKeyPrefix)
+	keyCond := pkCond.And(skCond)
 	expr, err := expression.NewBuilder().WithKeyCondition(keyCond).Build()
 
 	if err != nil {

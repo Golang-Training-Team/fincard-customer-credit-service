@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,10 +21,17 @@ import (
 	"github.com/Golang-Training-Team/pkg/common/middleware"
 )
 
-type mockCardAppService struct{}
+type mockCardAppService struct {
+	listCalls int
+}
 
 func (m *mockCardAppService) CreateCardApplication(_ context.Context, _ string, _ cardapplication.CardApplicationRequest) (cardapplication.CardApplication, error) {
 	return cardapplication.CardApplication{ID: "mock-id"}, nil
+}
+
+func (m *mockCardAppService) ListApplicationsByCustomer(_ context.Context, _ string, _ int32, _ string) ([]cardapplication.CardApplication, string, error) {
+	m.listCalls++
+	return []cardapplication.CardApplication{{ID: "mock-id"}}, "", nil
 }
 
 // mockDB implements health.DynamoDBPinger for router-level tests.
@@ -164,7 +170,7 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 	creator := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
 	router := internal.NewRouter(
-		handler.NewHealthHandler(&mockDB{}),
+		health.NewHandler(&mockDB{}),
 		customer.NewHandler(creator),
 		cardapplication.NewHandler(&mockCardAppService{}),
 	)
@@ -219,7 +225,11 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 func TestRouter_CustomerGetAuthorization(t *testing.T) {
 	service := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
-	router := internal.NewRouter(handler.NewHealthHandler(&mockDB{}), customer.NewHandler(service), cardapplication.NewHandler(&mockCardAppService{}))
+	router := internal.NewRouter(
+		health.NewHandler(&mockDB{}),
+		customer.NewHandler(service),
+		cardapplication.NewHandler(&mockCardAppService{}),
+	)
 
 	tests := []struct {
 		name       string
@@ -260,11 +270,11 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 	router := newTestRouter(&mockDB{})
 
-	bodyBytes, _ := json.Marshal(cardapplication.SubmitApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 650})
+	bodyBytes, _ := json.Marshal(cardapplication.CardApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 650})
 	request := httptest.NewRequest(http.MethodPost, "/v1/card-applications", bytes.NewBuffer(bodyBytes))
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set(constant.UserIDHeader, "customer-1")
-	request.Header.Set(constant.UserRolesHeader, constant.RoleCustomer)
+	request.Header.Set(middleware.UserIDHeader, "customer-1")
+	request.Header.Set(middleware.UserRolesHeader, middleware.RoleCustomer)
 
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
@@ -278,7 +288,7 @@ func TestRouter_CardApplicationListAuthorization(t *testing.T) {
 	cardAppService := &mockCardAppService{}
 	gin.SetMode(gin.TestMode)
 	router := internal.NewRouter(
-		handler.NewHealthHandler(&mockDB{}),
+		health.NewHandler(&mockDB{}),
 		customer.NewHandler(&mockProfileCreator{}),
 		cardapplication.NewHandler(cardAppService),
 	)
@@ -290,10 +300,10 @@ func TestRouter_CardApplicationListAuthorization(t *testing.T) {
 		wantStatus int
 		wantCalls  int
 	}{
-		{name: "missing identity", roles: constant.RoleCustomer, wantStatus: http.StatusUnauthorized},
+		{name: "missing identity", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
 		{name: "missing role", userID: "usr_abc123xyz", wantStatus: http.StatusForbidden},
-		{name: "wrong role", userID: "usr_abc123xyz", roles: constant.RoleCreditOfficer, wantStatus: http.StatusForbidden},
-		{name: "customer role", userID: "usr_abc123xyz", roles: constant.RoleCustomer, wantStatus: http.StatusOK, wantCalls: 1},
+		{name: "wrong role", userID: "usr_abc123xyz", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusForbidden},
+		{name: "customer role", userID: "usr_abc123xyz", roles: middleware.RoleCustomer, wantStatus: http.StatusOK, wantCalls: 1},
 	}
 
 	for _, test := range tests {
@@ -301,10 +311,10 @@ func TestRouter_CardApplicationListAuthorization(t *testing.T) {
 			cardAppService.listCalls = 0
 			request := httptest.NewRequest(http.MethodGet, "/v1/card-applications/me", nil)
 			if test.userID != "" {
-				request.Header.Set(constant.UserIDHeader, test.userID)
+				request.Header.Set(middleware.UserIDHeader, test.userID)
 			}
 			if test.roles != "" {
-				request.Header.Set(constant.UserRolesHeader, test.roles)
+				request.Header.Set(middleware.UserRolesHeader, test.roles)
 			}
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
