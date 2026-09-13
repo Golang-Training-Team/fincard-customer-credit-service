@@ -14,14 +14,14 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
+
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/Golang-Training-Team/pkg/common/middleware"
 )
 
-// mockDB implements handler.DynamoDBPinger for router-level tests.
+// mockDB implements health.DynamoDBPinger for router-level tests.
 type mockDB struct {
 	err error
 }
@@ -62,19 +62,9 @@ func (m *mockDB) ListTables(_ context.Context, _ *dynamodb.ListTablesInput, _ ..
 	return &dynamodb.ListTablesOutput{}, nil
 }
 
-type mockCardAppService struct{}
-
-func (m *mockCardAppService) SubmitApplication(ctx context.Context, customerID string, request cardapplication.SubmitApplicationRequest) (cardapplication.CardApplication, error) {
-	return cardapplication.CardApplication{ID: "mock-id"}, nil
-}
-
-func newTestRouter(db handler.DynamoDBPinger) http.Handler {
+func newTestRouter(db health.DynamoDBPinger) http.Handler {
 	gin.SetMode(gin.TestMode)
-	return internal.NewRouter(
-		handler.NewHealthHandler(db),
-		customer.NewHandler(&mockProfileCreator{}),
-		cardapplication.NewHandler(&mockCardAppService{}),
-	)
+	return internal.NewRouter(health.NewHandler(db), customer.NewHandler(&mockProfileCreator{}), nil)
 }
 
 func TestRouter_HealthRegistered(t *testing.T) {
@@ -162,11 +152,7 @@ func TestRouter_MiddlewareExecutesOnProbes(t *testing.T) {
 func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 	creator := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
-	router := internal.NewRouter(
-		handler.NewHealthHandler(&mockDB{}),
-		customer.NewHandler(creator),
-		cardapplication.NewHandler(&mockCardAppService{}),
-	)
+	router := internal.NewRouter(health.NewHandler(&mockDB{}), customer.NewHandler(creator))
 
 	tests := []struct {
 		name       string
@@ -218,7 +204,7 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 func TestRouter_CustomerGetAuthorization(t *testing.T) {
 	service := &mockProfileCreator{}
 	gin.SetMode(gin.TestMode)
-	router := internal.NewRouter(handler.NewHealthHandler(&mockDB{}), customer.NewHandler(service), cardapplication.NewHandler(&mockCardAppService{}))
+	router := internal.NewRouter(health.NewHandler(&mockDB{}), customer.NewHandler(service))
 
 	tests := []struct {
 		name       string

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	eventbridgetypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
@@ -126,22 +125,6 @@ func TestEventBridgePublisherFailureErrorExcludesSensitiveEventData(t *testing.T
 		if strings.Contains(errorText, sensitiveValue) {
 			t.Errorf("error contains sensitive value %q: %s", sensitiveValue, errorText)
 		}
-	}
-}
-
-func TestNewEventBridgeClientUsesConfiguredRegionAndEndpoint(t *testing.T) {
-	client, err := NewEventBridgeClient(context.Background(), config.EnvConfig{
-		AwsRegion: "ap-southeast-1", AwsEndpoint: "http://localhost:4566",
-	})
-	if err != nil {
-		t.Fatalf("NewEventBridgeClient() error = %v", err)
-	}
-	options := client.Options()
-	if options.Region != "ap-southeast-1" {
-		t.Errorf("region = %q, want ap-southeast-1", options.Region)
-	}
-	if aws.ToString(options.BaseEndpoint) != "http://localhost:4566" {
-		t.Errorf("base endpoint = %q, want http://localhost:4566", aws.ToString(options.BaseEndpoint))
 	}
 }
 

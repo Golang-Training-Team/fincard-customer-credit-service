@@ -59,7 +59,7 @@ func (m *mockProfileService) GetProfile(_ context.Context, _ string) (customer.P
 	return m.profile, m.err
 }
 
-func TestService_SubmitApplication(t *testing.T) {
+func TestService_CreateCardApplication(t *testing.T) {
 	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
 	defaultRule := cardrule.CardRule{
@@ -85,7 +85,7 @@ func TestService_SubmitApplication(t *testing.T) {
 			CreditLimitRequested: 50_000_000,
 		}
 
-		app, err := service.SubmitApplication(context.Background(), "cust-1", input)
+		app, err := service.CreateCardApplication(context.Background(), "cust-1", input)
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
