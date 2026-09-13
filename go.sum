@@ -1,5 +1,5 @@
-github.com/Golang-Training-Team/pkg v0.4.0 h1:FxQcIa1MMBpUalTcX0evlWp7kaXeVLMFFJcS4jriK24=
-github.com/Golang-Training-Team/pkg v0.4.0/go.mod h1:KUaDnvnjHgk9Rgt34C/BPa2Sq7qP6cMenl7NqkHQR9M=
+github.com/Golang-Training-Team/pkg v0.0.0-20260903040312-fb5f7b303a2d h1:FMy0wemQ+cEtZR+dVlcJZNkFTJBsJo2i4PIEYnFUOEQ=
+github.com/Golang-Training-Team/pkg v0.0.0-20260903040312-fb5f7b303a2d/go.mod h1:KUaDnvnjHgk9Rgt34C/BPa2Sq7qP6cMenl7NqkHQR9M=
 github.com/aws/aws-sdk-go-v2 v1.47.0 h1:0jsHallhJCeaU0Ko48c/3FK1ctOQ7NpzggxriJOQ8MQ=
 github.com/aws/aws-sdk-go-v2 v1.47.0/go.mod h1:bttEH6JqnUL8LepvDVfdrds/fZ5bCIxzpe3abyUrhDU=
 github.com/aws/aws-sdk-go-v2/config v1.32.37 h1:Ljl7LOJB6ym0liuEl0+TZ3d7f5I8MEZN1Cj9PINlj/g=
