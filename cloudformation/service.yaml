@@ -112,6 +112,15 @@ Resources:
                     - "${SharedTableArn}/index/*"
                     - SharedTableArn:
                         Fn::ImportValue: !Sub "fincard-shared-data-dynamodb-table-arn-${EnvironmentName}"
+
+        - PolicyName: EventBridgePublish
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - events:PutEvents
+                Resource: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
       Tags:
         - Key: AppName
           Value: !Ref AppName
