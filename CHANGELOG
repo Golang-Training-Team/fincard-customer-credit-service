@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.18.0] - 2026-09-13
+
+### Added
+
+- Added `CardApplicationApproved` EventBridge event publisher triggered upon auto-approval of card applications.
+- Refactored EventBridge client initialization to export `CheckPutEventsOutput` utility for handling SDK partial failures across publishers.
+- Extracted local SQS initialization into a dedicated `scripts/init-local-sqs.sh` script, run sequentially via Docker Compose.
+- Added Makefile targets `local-sqs-init`, `local-eventbridge-init`, `local-init`, and updated `local-reset` to orchestrate full LocalStack resource provisioning.
+
 ## [0.17.0] - 2026-09-04
 
 ### Added

@@ -33,17 +33,24 @@ type service struct {
 	repository      Repository
 	ruleService     cardrule.Service
 	customerService customer.ProfileService
+	eventPublisher  EventPublisher
 	now             func() time.Time
 }
 
 // NewService creates a card application service.
 //
 //nolint:revive
-func NewService(repository Repository, ruleService cardrule.Service, customerService customer.ProfileService) *service {
+func NewService(
+	repository Repository,
+	ruleService cardrule.Service,
+	customerService customer.ProfileService,
+	eventPublisher EventPublisher,
+) *service {
 	return &service{
 		repository:      repository,
 		ruleService:     ruleService,
 		customerService: customerService,
+		eventPublisher:  eventPublisher,
 		now:             time.Now,
 	}
 }
@@ -139,6 +146,30 @@ func (s *service) CreateCardApplication(
 
 	if err := s.repository.CreateCardApplication(ctx, &application); err != nil {
 		return CardApplication{}, err
+	}
+
+	if application.Status == StatusApproved && application.DecisionType == DecisionTypeAuto {
+		event := CardApplicationApprovedEvent{
+			Metadata: CardApplicationApprovedMetadata{
+				EventID:       uuid.NewString(),
+				CorrelationID: application.ID,
+				Timestamp:     now,
+				Version:       cardApplicationApprovedVersion,
+				SourceService: cardApplicationEventSource,
+			},
+			Data: CardApplicationApprovedData{
+				CustomerID:          application.CustomerID,
+				ApplicationID:       application.ID,
+				ApprovedCreditLimit: application.ApprovedCreditLimit,
+				MonthlyIncome:       application.MonthlyIncome,
+				Score:               application.Score,
+				DecisionAt:          *application.DecisionAt,
+			},
+		}
+
+		if err := s.eventPublisher.PublishCardApplicationApproved(ctx, event); err != nil {
+			return CardApplication{}, fmt.Errorf("publish card application approved event %q: %w", event.Metadata.EventID, err)
+		}
 	}
 
 	return application, nil

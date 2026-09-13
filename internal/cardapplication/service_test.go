@@ -73,6 +73,16 @@ func (m *mockProfileService) GetProfile(_ context.Context, _ string) (customer.P
 	return m.profile, m.err
 }
 
+type mockEventPublisher struct {
+	events []CardApplicationApprovedEvent
+	err    error
+}
+
+func (m *mockEventPublisher) PublishCardApplicationApproved(_ context.Context, event CardApplicationApprovedEvent) error {
+	m.events = append(m.events, event)
+	return m.err
+}
+
 func TestService_CreateCardApplication(t *testing.T) {
 	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
@@ -92,7 +102,8 @@ func TestService_CreateCardApplication(t *testing.T) {
 		repo := &mockServiceRepository{}
 		ruleService := &mockRuleService{rule: defaultRule}
 		custService := &mockProfileService{profile: defaultProfile}
-		service := NewService(repo, ruleService, custService)
+		publisher := &mockEventPublisher{}
+		service := NewService(repo, ruleService, custService, publisher)
 		service.now = func() time.Time { return mockTime }
 
 		input := CardApplicationRequest{
@@ -120,6 +131,13 @@ func TestService_CreateCardApplication(t *testing.T) {
 		if repo.app.CustomerID != "cust-1" {
 			t.Errorf("Expected customer ID cust-1 in repo, got %v", repo.app.CustomerID)
 		}
+
+		if len(publisher.events) != 1 {
+			t.Fatalf("Expected 1 event published, got %d", len(publisher.events))
+		}
+		if publisher.events[0].Data.CustomerID != "cust-1" {
+			t.Errorf("Expected event CustomerID cust-1, got %v", publisher.events[0].Data.CustomerID)
+		}
 	})
 
 	t.Run("under review due to low score", func(t *testing.T) {
@@ -132,7 +150,7 @@ func TestService_CreateCardApplication(t *testing.T) {
 		}
 		ruleService := &mockRuleService{rule: reviewRule}
 		custService := &mockProfileService{profile: defaultProfile}
-		service := NewService(repo, ruleService, custService)
+		service := NewService(repo, ruleService, custService, &mockEventPublisher{})
 		service.now = func() time.Time { return mockTime }
 
 		app, err := service.CreateCardApplication(context.Background(), "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
@@ -156,7 +174,7 @@ func TestService_CreateCardApplication(t *testing.T) {
 		}
 		ruleService := &mockRuleService{rule: strictRule}
 		custService := &mockProfileService{profile: defaultProfile}
-		service := NewService(repo, ruleService, custService)
+		service := NewService(repo, ruleService, custService, &mockEventPublisher{})
 		service.now = func() time.Time { return mockTime }
 
 		app, err := service.CreateCardApplication(context.Background(), "cust-2", CardApplicationRequest{CreditLimitRequested: 50_000_000})
@@ -174,7 +192,7 @@ func TestService_CreateCardApplication(t *testing.T) {
 		repo := &mockServiceRepository{createErr: expectedErr}
 		ruleService := &mockRuleService{rule: defaultRule}
 		custService := &mockProfileService{profile: defaultProfile}
-		service := NewService(repo, ruleService, custService)
+		service := NewService(repo, ruleService, custService, &mockEventPublisher{})
 		service.now = func() time.Time { return mockTime }
 
 		_, err := service.CreateCardApplication(context.Background(), "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
@@ -191,7 +209,7 @@ func TestService_ListApplicationsByCustomer(t *testing.T) {
 			{ID: "app-2", CustomerID: "cust-1", Status: StatusUnderReview},
 		}
 		repo := &mockServiceRepository{listApps: expected}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		apps, nextCursor, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 10, "")
 		if err != nil {
@@ -214,7 +232,7 @@ func TestService_ListApplicationsByCustomer(t *testing.T) {
 			listApps: []CardApplication{{ID: "app-1", CustomerID: "cust-unknown"}},
 		}
 		custService := &mockProfileService{err: expectedErr}
-		service := NewService(repo, &mockRuleService{}, custService)
+		service := NewService(repo, &mockRuleService{}, custService, &mockEventPublisher{})
 
 		apps, nextCursor, err := service.ListApplicationsByCustomer(context.Background(), "cust-unknown", 10, "")
 		if !errors.Is(err, expectedErr) {
@@ -231,7 +249,7 @@ func TestService_ListApplicationsByCustomer(t *testing.T) {
 	t.Run("repository error", func(t *testing.T) {
 		expectedErr := errors.New("db query error")
 		repo := &mockServiceRepository{listErr: expectedErr}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		_, _, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 10, "")
 		if !errors.Is(err, expectedErr) {
@@ -241,7 +259,7 @@ func TestService_ListApplicationsByCustomer(t *testing.T) {
 
 	t.Run("invalid cursor returns bad request", func(t *testing.T) {
 		repo := &mockServiceRepository{}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		_, _, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 10, "invalid-cursor-value!@#$")
 		if err == nil {
@@ -266,7 +284,7 @@ func TestService_ListApplicationsByCustomer(t *testing.T) {
 				return []CardApplication{{ID: "app-2", CustomerID: customerID}}, nil, nil
 			},
 		}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		// Page 1
 		apps1, nextCursor1, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 1, "")
@@ -309,7 +327,7 @@ func TestService_ApproveApplication(t *testing.T) {
 			},
 		}
 		custService := &mockProfileService{profile: defaultProfile}
-		service := NewService(repo, &mockRuleService{}, custService)
+		service := NewService(repo, &mockRuleService{}, custService, &mockEventPublisher{})
 
 		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
@@ -331,7 +349,7 @@ func TestService_ApproveApplication(t *testing.T) {
 				RequestedCreditLimit: 15_000,
 			},
 		}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
@@ -354,7 +372,7 @@ func TestService_ApproveApplication(t *testing.T) {
 			},
 		}
 		custService := &mockProfileService{profile: defaultProfile} // Income is 10k -> max is 30k
-		service := NewService(repo, &mockRuleService{}, custService)
+		service := NewService(repo, &mockRuleService{}, custService, &mockEventPublisher{})
 
 		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
@@ -375,7 +393,7 @@ func TestService_ApproveApplication(t *testing.T) {
 				Status:     StatusApproved,
 			},
 		}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
@@ -392,7 +410,7 @@ func TestService_ApproveApplication(t *testing.T) {
 		repo := &mockServiceRepository{
 			app: nil,
 		}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
@@ -415,7 +433,7 @@ func TestService_RejectApplication(t *testing.T) {
 				Status:     StatusUnderReview,
 			},
 		}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
 			CustomerID: "cust-1",
@@ -431,7 +449,7 @@ func TestService_RejectApplication(t *testing.T) {
 		repo := &mockServiceRepository{
 			app: nil,
 		}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
 			CustomerID: "cust-1",
@@ -451,7 +469,7 @@ func TestService_RejectApplication(t *testing.T) {
 				Status:     StatusApproved,
 			},
 		}
-		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{}, &mockEventPublisher{})
 
 		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
 			CustomerID: "cust-1",
