@@ -234,7 +234,7 @@ func (s *service) ApproveApplication(
 		return apperrors.BadRequest("Approved credit limit cannot exceed maximum allowed")
 	}
 
-	return s.repository.ApproveCardApplication(
+	err = s.repository.ApproveCardApplication(
 		ctx,
 		req.CustomerID,
 		id,
@@ -242,6 +242,34 @@ func (s *service) ApproveApplication(
 		decisionBy,
 		req.Reason,
 	)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now().UTC()
+	event := CardApplicationApprovedEvent{
+		Metadata: CardApplicationApprovedMetadata{
+			EventID:       uuid.NewString(),
+			CorrelationID: id,
+			Timestamp:     now,
+			Version:       cardApplicationApprovedVersion,
+			SourceService: cardApplicationEventSource,
+		},
+		Data: CardApplicationApprovedData{
+			CustomerID:          req.CustomerID,
+			ApplicationID:       id,
+			ApprovedCreditLimit: req.CreditLimitApproved,
+			MonthlyIncome:       app.MonthlyIncome,
+			Score:               app.Score,
+			DecisionAt:          now,
+		},
+	}
+
+	if err := s.eventPublisher.PublishCardApplicationApproved(ctx, event); err != nil {
+		return fmt.Errorf("publish manual card application approved event %q: %w", event.Metadata.EventID, err)
+	}
+
+	return nil
 }
 
 // RejectApplication rejects a card application after manual review.
