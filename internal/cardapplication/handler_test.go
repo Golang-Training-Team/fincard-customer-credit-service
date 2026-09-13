@@ -4,14 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
-	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
-	"github.com/Golang-Training-Team/pkg/common/helper"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -26,7 +23,8 @@ type mockSubmitter struct {
 	lastCursor     string
 }
 
-func (m *mockSubmitter) SubmitApplication(_ context.Context, customerID string, request SubmitApplicationRequest) (CardApplication, error) {
+
+func (m *mockSubmitter) CreateCardApplication(_ context.Context, customerID string, request CardApplicationRequest) (CardApplication, error) {
 	if m.err != nil {
 		return CardApplication{}, m.err
 	}

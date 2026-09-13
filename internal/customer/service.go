@@ -2,9 +2,11 @@ package customer
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/google/uuid"
 )
 
 // CreateProfileInput contains validated values needed to create a customer profile.
@@ -15,6 +17,8 @@ type CreateProfileInput struct {
 	NationalID    string
 	DateOfBirth   string
 	MonthlyIncome int64
+	Email         string
+	CorrelationID string
 }
 
 // ProfileService contains the customer profile use cases required by the HTTP handler.
@@ -26,16 +30,20 @@ type ProfileService interface {
 // Service implements customer profile use cases.
 type Service struct {
 	repository ProfileRepository
+	publisher  EventPublisher
 	now        func() time.Time
+	newEventID func() string
 }
 
 var _ ProfileService = (*Service)(nil)
 
 // NewService creates a customer profile service.
-func NewService(repository ProfileRepository) *Service {
+func NewService(repository ProfileRepository, publisher EventPublisher) *Service {
 	return &Service{
 		repository: repository,
+		publisher:  publisher,
 		now:        time.Now,
+		newEventID: uuid.NewString,
 	}
 }
 
@@ -71,7 +79,34 @@ func (service *Service) CreateProfile(ctx context.Context, input CreateProfileIn
 		return Profile{}, err
 	}
 
+	event := service.newRegisteredEvent(profile, input)
+	if err := service.publisher.PublishCustomerRegistered(ctx, event); err != nil {
+		return Profile{}, fmt.Errorf("publish customer registered event %q: %w", event.Metadata.EventID, err)
+	}
+
 	return profile, nil
+}
+
+func (service *Service) newRegisteredEvent(profile Profile, input CreateProfileInput) RegisteredEvent {
+	return RegisteredEvent{
+		Metadata: RegisteredMetadata{
+			EventID:       service.newEventID(),
+			CorrelationID: input.CorrelationID,
+			Timestamp:     service.now().UTC(),
+			Version:       customerRegisteredVersion,
+			SourceService: customerEventSource,
+		},
+		Data: RegisteredData{
+			CustomerID:    profile.CustomerID,
+			FullName:      profile.FullName,
+			PhoneNumber:   profile.PhoneNumber,
+			NationalID:    profile.NationalID,
+			DateOfBirth:   profile.DateOfBirth,
+			MonthlyIncome: profile.MonthlyIncome,
+			Email:         input.Email,
+			CreatedAt:     profile.CreatedAt,
+		},
+	}
 }
 
 // GetProfile retrieves a customer profile by its authenticated customer ID.

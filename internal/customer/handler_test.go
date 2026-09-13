@@ -1,9 +1,11 @@
 package customer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -11,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Golang-Training-Team/pkg/common/constant"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
-	"github.com/Golang-Training-Team/pkg/common/helper"
+	"github.com/Golang-Training-Team/pkg/common/logger"
+	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -93,7 +95,7 @@ func TestHandlerCreateValidation(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			creator := &stubProfileCreator{}
 			recorder := performCreateRequest(NewHandler(creator), test.body, "customer-1")
-			assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(constant.ValidationError))
+			assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(apperrors.ErrValidation))
 			if creator.calls != 0 {
 				t.Fatalf("creator calls = %d, want 0", creator.calls)
 			}
@@ -120,7 +122,7 @@ func TestHandlerCreateBadRequests(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			creator := &stubProfileCreator{}
 			recorder := performCreateRequest(NewHandler(creator), test.body, "customer-1")
-			assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(constant.BadRequest))
+			assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(apperrors.ErrBadRequest))
 			if creator.calls != 0 {
 				t.Fatalf("creator calls = %d, want 0", creator.calls)
 			}
@@ -146,13 +148,24 @@ func TestHandlerCreateValidationUsesJSONFieldNames(t *testing.T) {
 func TestHandlerCreateAuthorizationAndFailures(t *testing.T) {
 	t.Run("missing context identity", func(t *testing.T) {
 		recorder := performCreateRequest(NewHandler(&stubProfileCreator{}), validCreateCustomerJSON, "")
-		assertHTTPAPIError(t, recorder, http.StatusUnauthorized, string(constant.Unauthorized))
+		assertHTTPAPIError(t, recorder, http.StatusUnauthorized, string(apperrors.ErrUnauthorized))
+	})
+
+	t.Run("missing authenticated email", func(t *testing.T) {
+		creator := &stubProfileCreator{}
+		recorder := performCreateRequestWithIdentity(
+			NewHandler(creator), validCreateCustomerJSON, "customer-1", "", "correlation-1",
+		)
+		assertHTTPAPIError(t, recorder, http.StatusUnauthorized, string(apperrors.ErrUnauthorized))
+		if creator.calls != 0 {
+			t.Fatalf("creator calls = %d, want 0", creator.calls)
+		}
 	})
 
 	t.Run("duplicate", func(t *testing.T) {
 		creator := &stubProfileCreator{err: apperrors.Conflict("Customer profile already exists")}
 		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
-		assertHTTPAPIError(t, recorder, http.StatusConflict, string(constant.Conflict))
+		assertHTTPAPIError(t, recorder, http.StatusConflict, string(apperrors.ErrConflict))
 		if !strings.Contains(recorder.Body.String(), "Customer profile already exists") {
 			t.Fatalf("duplicate response = %s", recorder.Body.String())
 		}
@@ -163,15 +176,41 @@ func TestHandlerCreateAuthorizationAndFailures(t *testing.T) {
 			"date_of_birth": "customer must be at least 18 years old",
 		})}
 		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
-		assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(constant.ValidationError))
+		assertHTTPAPIError(t, recorder, http.StatusBadRequest, string(apperrors.ErrValidation))
 	})
 
 	t.Run("persistence failure", func(t *testing.T) {
 		creator := &stubProfileCreator{err: errors.New("dynamodb endpoint secret")}
 		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
-		assertHTTPAPIError(t, recorder, http.StatusInternalServerError, string(constant.InternalServerError))
+		assertHTTPAPIError(t, recorder, http.StatusInternalServerError, string(apperrors.ErrInternal))
 		if strings.Contains(recorder.Body.String(), "dynamodb") {
 			t.Fatalf("response leaked persistence detail: %s", recorder.Body.String())
+		}
+	})
+
+	t.Run("publisher failure after persistence", func(t *testing.T) {
+		var logOutput bytes.Buffer
+		testLogger, err := logger.New(logger.Config{Level: slog.LevelError, Output: &logOutput})
+		if err != nil {
+			t.Fatalf("create logger: %v", err)
+		}
+		originalLogger := logger.Default()
+		logger.SetDefault(testLogger)
+		defer logger.SetDefault(originalLogger)
+
+		creator := &stubProfileCreator{err: errors.New("eventbridge internal failure")}
+		recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "customer-1")
+		assertHTTPAPIError(t, recorder, http.StatusInternalServerError, string(apperrors.ErrInternal))
+		if strings.Contains(recorder.Body.String(), "eventbridge") || strings.Contains(recorder.Body.String(), "internal failure") {
+			t.Fatalf("response leaked publisher detail: %s", recorder.Body.String())
+		}
+		if count := strings.Count(logOutput.String(), "failed to create customer profile"); count != 1 {
+			t.Fatalf("publication failure log count = %d, want 1; logs=%s", count, logOutput.String())
+		}
+		for _, sensitiveValue := range []string{"Nguyen Van A", "+84901234567", "012345678901", "1995-01-01", "15000000", "user@example.com"} {
+			if strings.Contains(logOutput.String(), sensitiveValue) {
+				t.Errorf("publication failure log contains sensitive value %q: %s", sensitiveValue, logOutput.String())
+			}
 		}
 	})
 }
@@ -219,7 +258,7 @@ func TestHandlerGetCustomerProfileFailures(t *testing.T) {
 		service := &stubProfileCreator{}
 		recorder := performGetRequest(NewHandler(service), "")
 
-		assertHTTPAPIError(t, recorder, http.StatusUnauthorized, string(constant.Unauthorized))
+		assertHTTPAPIError(t, recorder, http.StatusUnauthorized, string(apperrors.ErrUnauthorized))
 		if service.getCalls != 0 {
 			t.Fatalf("service calls = %d, want 0", service.getCalls)
 		}
@@ -229,7 +268,7 @@ func TestHandlerGetCustomerProfileFailures(t *testing.T) {
 		service := &stubProfileCreator{getErr: apperrors.NotFound("Customer profile not found")}
 		recorder := performGetRequest(NewHandler(service), "missing-customer")
 
-		assertHTTPAPIError(t, recorder, http.StatusNotFound, string(constant.NotFound))
+		assertHTTPAPIError(t, recorder, http.StatusNotFound, string(apperrors.ErrNotFound))
 		if !strings.Contains(recorder.Body.String(), "Customer profile not found") {
 			t.Fatalf("not-found response = %s", recorder.Body.String())
 		}
@@ -239,7 +278,7 @@ func TestHandlerGetCustomerProfileFailures(t *testing.T) {
 		service := &stubProfileCreator{getErr: errors.New("dynamodb endpoint secret")}
 		recorder := performGetRequest(NewHandler(service), "customer-1")
 
-		assertHTTPAPIError(t, recorder, http.StatusInternalServerError, string(constant.InternalServerError))
+		assertHTTPAPIError(t, recorder, http.StatusInternalServerError, string(apperrors.ErrInternal))
 		if strings.Contains(recorder.Body.String(), "dynamodb") || strings.Contains(recorder.Body.String(), "secret") {
 			t.Fatalf("response leaked persistence detail: %s", recorder.Body.String())
 		}
@@ -247,12 +286,27 @@ func TestHandlerGetCustomerProfileFailures(t *testing.T) {
 }
 
 func performCreateRequest(handler *Handler, body, customerID string) *httptest.ResponseRecorder {
+	return performCreateRequestWithIdentity(
+		handler, body, customerID, "user@example.com", "772d6ea8-9bf9-4e9c-afd8-0724414b530b",
+	)
+}
+
+func performCreateRequestWithIdentity(
+	handler *Handler, body, customerID, userEmail, correlationID string,
+) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/v1/customers", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	if customerID != "" {
-		request = request.WithContext(helper.WithUserID(request.Context(), customerID))
+		ctx := logger.WithUserID(request.Context(), customerID)
+		if userEmail != "" {
+			ctx = middleware.WithUserEmail(ctx, userEmail)
+		}
+		if correlationID != "" {
+			ctx = logger.WithCorrelationID(ctx, correlationID)
+		}
+		request = request.WithContext(ctx)
 	}
 	context, _ := gin.CreateTestContext(recorder)
 	context.Request = request
@@ -265,7 +319,7 @@ func performGetRequest(handler *Handler, customerID string) *httptest.ResponseRe
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/v1/customers/me", nil)
 	if customerID != "" {
-		request = request.WithContext(helper.WithUserID(request.Context(), customerID))
+		request = request.WithContext(logger.WithUserID(request.Context(), customerID))
 	}
 	context, _ := gin.CreateTestContext(recorder)
 	context.Request = request

@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"os"
-	"strconv"
 )
 
 // EnvConfig represents the environment configuration.
@@ -14,8 +13,6 @@ type EnvConfig struct {
 	DynamoDBEndpoint        string // Service-specific override; falls back to AwsEndpoint
 	DynamoDBTable           string
 	DynamoDBSharedDataTable string
-	DefaultPaginationLimit  int32
-	MaxPaginationLimit      int32
 }
 
 // Validate checks that all required environment configuration values are set.
@@ -52,22 +49,6 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 	dynamoTable := getEnv("DYNAMODB_TABLE", cfg["DYNAMODB_TABLE"])
 	dynamoSharedDataTable := getEnv("DYNAMODB_SHARED_DATA_TABLE", cfg["DYNAMODB_SHARED_DATA_TABLE"])
 
-	defaultPaginationLimitStr := getEnv("DEFAULT_PAGINATION_LIMIT", cfg["DEFAULT_PAGINATION_LIMIT"])
-	defaultPaginationLimit := int32(10)
-	if defaultPaginationLimitStr != "" {
-		if val, err := strconv.ParseInt(defaultPaginationLimitStr, 10, 32); err == nil {
-			defaultPaginationLimit = int32(val)
-		}
-	}
-
-	maxPaginationLimitStr := getEnv("MAX_PAGINATION_LIMIT", cfg["MAX_PAGINATION_LIMIT"])
-	maxPaginationLimit := int32(20)
-	if maxPaginationLimitStr != "" {
-		if val, err := strconv.ParseInt(maxPaginationLimitStr, 10, 32); err == nil {
-			maxPaginationLimit = int32(val)
-		}
-	}
-
 	return EnvConfig{
 		Env:                     env,
 		AwsRegion:               region,
@@ -75,8 +56,6 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 		DynamoDBEndpoint:        dynamoEndpoint,
 		DynamoDBTable:           dynamoTable,
 		DynamoDBSharedDataTable: dynamoSharedDataTable,
-		DefaultPaginationLimit:  defaultPaginationLimit,
-		MaxPaginationLimit:      maxPaginationLimit,
 	}
 }
 

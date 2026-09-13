@@ -10,6 +10,7 @@ import (
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/Golang-Training-Team/pkg/common/helper"
 	"github.com/Golang-Training-Team/pkg/common/logger"
+	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 )
@@ -26,7 +27,7 @@ func NewHandler(s Service) *Handler {
 
 // SubmitCardApplication handles the submission of a new card application.
 func (h *Handler) SubmitCardApplication(c *gin.Context) {
-	var request SubmitApplicationRequest
+	var request CardApplicationRequest
 	if err := decodeStrictJSON(c, &request); err != nil {
 		logger.ErrorContext(c.Request.Context(), "failed to decode request", "error", err)
 		apiErr := apperrors.BadRequest("Invalid request format")
@@ -40,14 +41,14 @@ func (h *Handler) SubmitCardApplication(c *gin.Context) {
 		return
 	}
 
-	customerID, ok := helper.UserIDFromContext(c.Request.Context())
+	customerID, ok := middleware.UserIDFromContext(c.Request.Context())
 	if !ok {
 		apiErr := apperrors.Unauthorized("User is not authenticated")
 		c.JSON(apiErr.StatusCode(), apiErr)
 		return
 	}
 
-	application, err := h.service.SubmitApplication(c.Request.Context(), customerID, SubmitApplicationRequest{
+	application, err := h.service.CreateCardApplication(c.Request.Context(), customerID, CardApplicationRequest{
 		CreditLimitRequested: request.CreditLimitRequested,
 		MockScore:            request.MockScore,
 	})

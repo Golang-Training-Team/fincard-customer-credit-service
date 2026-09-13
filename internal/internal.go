@@ -6,24 +6,26 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/handler"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 )
 
 // NewRouter builds the Gin engine with global middleware and mounted routes.
-// health is injected so the readiness probe can use the real DynamoDB client.
-//
-//nolint:lll
-func NewRouter(health *handler.HealthHandler, customerHandler *customer.Handler, cardAppHandler *cardapplication.Handler) http.Handler {
+// healthHandler is injected so the readiness probe can use the real DynamoDB client.
+func NewRouter(
+	healthHandler *health.Handler,
+	customerHandler *customer.Handler,
+	cardAppHandler *cardapplication.Handler,
+) http.Handler {
 	r := gin.New()
 
 	r.Use(middleware.Recovery())
 	r.Use(middleware.Tracing())
 	r.Use(middleware.RequestLogger())
 
-	r.GET("/health", health.Liveness)
-	r.GET("/ready", health.Readiness)
+	r.GET("/health", healthHandler.Liveness)
+	r.GET("/ready", healthHandler.Readiness)
 
 	v1 := r.Group("/v1")
 	{
