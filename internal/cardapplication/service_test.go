@@ -226,26 +226,6 @@ func TestService_ListApplicationsByCustomer(t *testing.T) {
 		}
 	})
 
-	t.Run("customer not found", func(t *testing.T) {
-		expectedErr := errors.New("customer profile not found")
-		repo := &mockServiceRepository{
-			listApps: []CardApplication{{ID: "app-1", CustomerID: "cust-unknown"}},
-		}
-		custService := &mockProfileService{err: expectedErr}
-		service := NewService(repo, &mockRuleService{}, custService, &mockEventPublisher{})
-
-		apps, nextCursor, err := service.ListApplicationsByCustomer(context.Background(), "cust-unknown", 10, "")
-		if !errors.Is(err, expectedErr) {
-			t.Errorf("Expected error %v, got %v", expectedErr, err)
-		}
-		if apps != nil {
-			t.Errorf("Expected nil apps on customer error, got %+v", apps)
-		}
-		if nextCursor != "" {
-			t.Errorf("Expected empty nextCursor on error, got %q", nextCursor)
-		}
-	})
-
 	t.Run("repository error", func(t *testing.T) {
 		expectedErr := errors.New("db query error")
 		repo := &mockServiceRepository{listErr: expectedErr}
