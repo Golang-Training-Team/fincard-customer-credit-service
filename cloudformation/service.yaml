@@ -24,17 +24,17 @@ Parameters:
 
   VpcName:
     Type: String
-    Default: golang-training-vpc-id-dev
+    Default: fincard-vpc-id-dev
     Description: Exported name of the VPC ID
 
   PublicSubnet1:
     Type: String
-    Default: golang-training-subnet1-id-dev
+    Default: fincard-subnet1-id-dev
     Description: Exported name of Public Subnet 1 ID
 
   PublicSubnet2:
     Type: String
-    Default: golang-training-subnet2-id-dev
+    Default: fincard-subnet2-id-dev
     Description: Exported name of Public Subnet 2 ID
 
 Resources:
@@ -186,7 +186,7 @@ Resources:
     Type: AWS::ECS::Service
     Properties:
       ServiceName: !Sub ${AppName}-${EnvironmentName}
-      Cluster: !Sub golang-training-${EnvironmentName}
+      Cluster: !Sub fincard-${EnvironmentName}
       TaskDefinition: !Ref ECSTaskDefinition
       DesiredCount: 1
       CapacityProviderStrategy:
@@ -213,7 +213,7 @@ Resources:
     Properties:
       MaxCapacity: 1
       MinCapacity: 0
-      ResourceId: !Sub service/golang-training-${EnvironmentName}/${AppName}-${EnvironmentName}
+      ResourceId: !Sub service/fincard-${EnvironmentName}/${AppName}-${EnvironmentName}
       ScalableDimension: ecs:service:DesiredCount
       ServiceNamespace: ecs
       ScheduledActions:
