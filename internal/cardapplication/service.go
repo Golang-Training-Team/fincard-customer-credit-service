@@ -149,10 +149,6 @@ func (s *service) ListApplicationsByCustomer(
 	limit int32,
 	cursor string,
 ) ([]CardApplication, string, error) {
-	if _, err := s.customerService.GetProfile(ctx, customerID); err != nil {
-		return nil, "", err
-	}
-
 	dbCursor, err := DecodeCursor(cursor)
 	if err != nil {
 		return nil, "", apperrors.BadRequest("Invalid pagination cursor")
