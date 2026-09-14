@@ -24,6 +24,8 @@ type Service interface {
 		limit int32,
 		cursor string,
 	) ([]CardApplication, string, error)
+	ApproveApplication(ctx context.Context, id string, req ApproveApplicationRequest, decisionBy string) error
+	RejectApplication(ctx context.Context, id string, req RejectApplicationRequest, decisionBy string) error
 }
 
 // Service implements card application use cases.
@@ -165,6 +167,71 @@ func (s *service) ListApplicationsByCustomer(
 	}
 
 	return apps, nextCursor, nil
+}
+
+// ApproveApplication approves a card application after manual review.
+func (s *service) ApproveApplication(
+	ctx context.Context,
+	id string,
+	req ApproveApplicationRequest,
+	decisionBy string,
+) error {
+	app, err := s.repository.GetCardApplicationByID(ctx, id, req.CustomerID)
+	if err != nil {
+		return err
+	}
+
+	if app.Status != StatusUnderReview {
+		return apperrors.Conflict("Card application is not in UNDER REVIEW status")
+	}
+
+	if req.CreditLimitApproved > app.RequestedCreditLimit {
+		return apperrors.BadRequest("Approved credit limit cannot exceed requested credit limit")
+	}
+
+	profile, err := s.customerService.GetProfile(ctx, req.CustomerID)
+	if err != nil {
+		return err
+	}
+
+	maxAllowed := 3 * profile.MonthlyIncome
+	if req.CreditLimitApproved > maxAllowed {
+		return apperrors.BadRequest("Approved credit limit cannot exceed maximum allowed")
+	}
+
+	return s.repository.ApproveCardApplication(
+		ctx,
+		req.CustomerID,
+		id,
+		req.CreditLimitApproved,
+		decisionBy,
+		req.Reason,
+	)
+}
+
+// RejectApplication rejects a card application after manual review.
+func (s *service) RejectApplication(
+	ctx context.Context,
+	id string,
+	req RejectApplicationRequest,
+	decisionBy string,
+) error {
+	app, err := s.repository.GetCardApplicationByID(ctx, id, req.CustomerID)
+	if err != nil {
+		return err
+	}
+
+	if app.Status != StatusUnderReview {
+		return apperrors.Conflict("Card application is not in UNDER REVIEW status")
+	}
+
+	return s.repository.RejectCardApplication(
+		ctx,
+		req.CustomerID,
+		id,
+		decisionBy,
+		req.Reason,
+	)
 }
 
 // EncodeCursor serializes a DynamoDB LastEvaluatedKey map into a URL-safe base64 string.

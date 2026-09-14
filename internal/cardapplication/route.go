@@ -2,8 +2,6 @@
 package cardapplication
 
 import (
-	"net/http"
-
 	shareMiddleware "github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -17,6 +15,6 @@ func RegisterRoutes(v1 *gin.RouterGroup, handler *Handler) {
 
 	officerGroup := v1.Group("/card-applications/:id", shareMiddleware.RequireRoles(shareMiddleware.RoleCreditOfficer))
 
-	officerGroup.POST("/approve", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
-	officerGroup.POST("/reject", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
+	officerGroup.POST("/approve", handler.ApproveCardApplication)
+	officerGroup.POST("/reject", handler.RejectCardApplication)
 }

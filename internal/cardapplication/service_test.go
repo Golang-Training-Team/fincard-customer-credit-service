@@ -27,7 +27,13 @@ func (m *mockServiceRepository) CreateCardApplication(ctx context.Context, app *
 
 // Dummy implementations for Repository interface
 func (m *mockServiceRepository) GetCardApplicationByID(_ context.Context, _ string, _ string) (*CardApplication, error) {
-	return nil, nil
+	if m.listErr != nil {
+		return nil, m.listErr
+	}
+	if m.app == nil {
+		return nil, errors.New("not found")
+	}
+	return m.app, nil
 }
 func (m *mockServiceRepository) ListCardApplicationsByCustomer(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
 	if m.listFn != nil {
@@ -265,6 +271,176 @@ func TestService_ListApplicationsByCustomer(t *testing.T) {
 		}
 		if nextCursor2 != "" {
 			t.Errorf("Expected empty nextCursor2 on final page, got %q", nextCursor2)
+		}
+	})
+}
+
+func TestService_ApproveApplication(t *testing.T) {
+	defaultProfile := customer.Profile{
+		MonthlyIncome: 10_000,
+	}
+
+	t.Run("success", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: &CardApplication{
+				ID:                   "app-1",
+				CustomerID:           "cust-1",
+				Status:               StatusUnderReview,
+				RequestedCreditLimit: 20_000,
+			},
+		}
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, &mockRuleService{}, custService)
+
+		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+			CustomerID:          "cust-1",
+			CreditLimitApproved: 10_000,
+			Reason:              "Looks good",
+		}, "officer-1")
+
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+	})
+
+	t.Run("exceeds requested limit", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: &CardApplication{
+				ID:                   "app-1",
+				CustomerID:           "cust-1",
+				Status:               StatusUnderReview,
+				RequestedCreditLimit: 15_000,
+			},
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+			CustomerID:          "cust-1",
+			CreditLimitApproved: 20_000, // Exceeds 15k
+			Reason:              "Looks good",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error due to exceeding requested limit")
+		}
+	})
+
+	t.Run("exceeds 3x monthly income", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: &CardApplication{
+				ID:                   "app-1",
+				CustomerID:           "cust-1",
+				Status:               StatusUnderReview,
+				RequestedCreditLimit: 50_000,
+			},
+		}
+		custService := &mockProfileService{profile: defaultProfile} // Income is 10k -> max is 30k
+		service := NewService(repo, &mockRuleService{}, custService)
+
+		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+			CustomerID:          "cust-1",
+			CreditLimitApproved: 40_000, // Exceeds 30k
+			Reason:              "Looks good",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error due to exceeding 3x monthly income")
+		}
+	})
+
+	t.Run("not under review", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: &CardApplication{
+				ID:         "app-1",
+				CustomerID: "cust-1",
+				Status:     StatusApproved,
+			},
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+			CustomerID:          "cust-1",
+			CreditLimitApproved: 10_000,
+			Reason:              "Looks good",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error due to wrong status")
+		}
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: nil,
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+			CustomerID:          "cust-1",
+			CreditLimitApproved: 10_000,
+			Reason:              "Looks good",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error when application not found")
+		}
+	})
+}
+
+func TestService_RejectApplication(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: &CardApplication{
+				ID:         "app-1",
+				CustomerID: "cust-1",
+				Status:     StatusUnderReview,
+			},
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
+			CustomerID: "cust-1",
+			Reason:     "DTI high",
+		}, "officer-1")
+
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: nil,
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
+			CustomerID: "cust-1",
+			Reason:     "DTI high",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error when application not found")
+		}
+	})
+
+	t.Run("not under review", func(t *testing.T) {
+		repo := &mockServiceRepository{
+			app: &CardApplication{
+				ID:         "app-1",
+				CustomerID: "cust-1",
+				Status:     StatusApproved,
+			},
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
+			CustomerID: "cust-1",
+			Reason:     "DTI high",
+		}, "officer-1")
+
+		if err == nil {
+			t.Fatal("Expected error when application not under review")
 		}
 	})
 }

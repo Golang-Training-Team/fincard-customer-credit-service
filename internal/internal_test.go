@@ -34,6 +34,14 @@ func (m *mockCardAppService) ListApplicationsByCustomer(_ context.Context, _ str
 	return []cardapplication.CardApplication{{ID: "mock-id"}}, "", nil
 }
 
+func (m *mockCardAppService) ApproveApplication(_ context.Context, _ string, _ cardapplication.ApproveApplicationRequest, _ string) error {
+	return nil
+}
+
+func (m *mockCardAppService) RejectApplication(_ context.Context, _ string, _ cardapplication.RejectApplicationRequest, _ string) error {
+	return nil
+}
+
 // mockDB implements health.DynamoDBPinger for router-level tests.
 type mockDB struct {
 	err error

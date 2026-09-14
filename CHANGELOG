@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.18.0] - 2026-09-13
+
+### Added
+
+- Added `POST /v1/card-applications/:id/approve` endpoint allowing credit officers to manually approve applications in `UNDER_REVIEW` status.
+- Added `POST /v1/card-applications/:id/reject` endpoint allowing credit officers to manually reject applications in `UNDER_REVIEW` status.
+- Added credit limit validation rules: approved credit limit must not exceed the requested limit and must not exceed 3x the customer's monthly income.
+- Included `customer_id` in approval/rejection request bodies to leverage direct DynamoDB partition and sort key lookups (`CUSTOMER#<id>`, `APPLICATION#<id>`).
+- Updated OpenAPI/Swagger specifications (`swagger.yaml`) and bumped service version to `0.17.0`.
+
 # [0.17.0] - 2026-09-13
 
 ### Added
