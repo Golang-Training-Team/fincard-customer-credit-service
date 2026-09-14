@@ -189,6 +189,7 @@ func (r *repository) ListCardApplicationsByCustomer(
 		ExpressionAttributeNames:  expr.Names(),
 		ExpressionAttributeValues: expr.Values(),
 		ExclusiveStartKey:         cursor,
+		ScanIndexForward:          aws.Bool(false),
 	}
 	queryInput.Limit = getPaginationLimit(limit)
 
@@ -210,11 +211,6 @@ func (r *repository) ListCardApplicationsByCustomer(
 		}
 
 		applications = append(applications, app)
-
-		if len(output.LastEvaluatedKey) == 0 {
-			break
-		}
-		queryInput.ExclusiveStartKey = output.LastEvaluatedKey
 	}
 	return applications, output.LastEvaluatedKey, nil
 }
