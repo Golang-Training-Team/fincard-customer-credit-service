@@ -189,6 +189,7 @@ func (r *repository) ListCardApplicationsByCustomer(
 		ExpressionAttributeNames:  expr.Names(),
 		ExpressionAttributeValues: expr.Values(),
 		ExclusiveStartKey:         cursor,
+		ScanIndexForward:          aws.Bool(false),
 	}
 	queryInput.Limit = getPaginationLimit(limit)
 

@@ -28,7 +28,7 @@ steps:
 
   - block: ":rocket: Release to DEV?"
     key: "release-dev"
-    branches: "feature/*"
+    branches: "main feature/*"
     depends_on: "build"
 
   - group: ":rocket: Deploy DEV"
@@ -37,7 +37,7 @@ steps:
     steps:
       - label: ":aws: Prepare ECR"
         key: "dev-ecr"
-        branches: "feature/*"
+        branches: "main feature/*"
         agents: *default_agents
         command: "make deploy-ecr CONFIG=dev"
         concurrency: 1
@@ -47,7 +47,7 @@ steps:
 
       - label: ":docker: Build & Push Image"
         key: "dev-docker"
-        branches: "feature/*"
+        branches: "main feature/*"
         agents: *default_agents
         command:
           - "buildkite-agent artifact download 'dist/app' ."
@@ -59,7 +59,7 @@ steps:
 
       - label: ":aws: Deploy infrastructure"
         key: "dev-infra"
-        branches: "feature/*"
+        branches: "main feature/*"
         agents: *default_agents
         command: "make deploy-infra CONFIG=dev"
         concurrency: 1
