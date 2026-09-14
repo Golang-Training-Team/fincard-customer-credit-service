@@ -9,11 +9,11 @@ import (
 )
 
 // RegisterRoutes registers the card application routes.
-// TODO: When ticket implement API is ready, will add the real handler in this method
 func RegisterRoutes(v1 *gin.RouterGroup, handler *Handler) {
 	customerGroup := v1.Group("", shareMiddleware.RequireRoles(shareMiddleware.RoleCustomer))
 
-	customerGroup.POST("/card-applications", handler.SubmitCardApplication)
+	customerGroup.POST("/card-applications", handler.CreateCardApplication)
+	customerGroup.GET("/card-applications/me", handler.ListSubmittedCardApplications)
 
 	officerGroup := v1.Group("/card-applications/:id", shareMiddleware.RequireRoles(shareMiddleware.RoleCreditOfficer))
 

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FinCard Customer Credit Service API
-  version: 0.16.0
+  version: 0.17.0
   description: HTTP contract for customer profiles, health probes, and currently registered card-application routes.
 servers:
   - url: /
@@ -46,12 +46,11 @@ paths:
     post:
       operationId: createCustomerProfile
       summary: Register a customer KYC profile
-      description: Creates the authenticated customer's profile and publishes CustomerRegistered after persistence. Customer identity and email are taken only from trusted gateway context.
+      description: Creates the authenticated customer's profile. The customer ID is taken only from gateway identity context.
       parameters:
         - $ref: "#/components/parameters/CorrelationID"
         - $ref: "#/components/parameters/RequestSource"
         - $ref: "#/components/parameters/UserID"
-        - $ref: "#/components/parameters/UserEmail"
         - $ref: "#/components/parameters/CustomerRoles"
       requestBody:
         required: true
@@ -67,7 +66,7 @@ paths:
               monthly_income: 15000000
       responses:
         "201":
-          description: Customer profile persisted and CustomerRegistered published.
+          description: Customer profile created.
           content:
             application/json:
               schema:
@@ -108,14 +107,7 @@ paths:
                 code: CONFLICT
                 message: Customer profile already exists
         "500":
-          description: Unexpected internal failure. If EventBridge publication fails, the profile remains persisted because persistence and publication are not atomic.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              example:
-                code: INTERNAL_ERROR
-                message: Internal server error occurred
+          $ref: "#/components/responses/InternalError"
   /v1/customers/me:
     get:
       operationId: getAuthenticatedCustomerProfile
@@ -193,6 +185,48 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /v1/card-applications/me:
+    get:
+      operationId: listSubmittedCardApplications
+      summary: List submitted card applications
+      description: Returns card applications submitted by the authenticated customer with pagination support.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationID"
+        - $ref: "#/components/parameters/RequestSource"
+        - $ref: "#/components/parameters/UserID"
+        - $ref: "#/components/parameters/CustomerRoles"
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of applications to return (1-20, default 10).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 10
+            example: 10
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque pagination cursor from a previous response to fetch the next page.
+          schema:
+            type: string
+            example: eyJQSyI6IkNVU1RPTUVSI2N1c3QtMSIsIlNLIjoiQVBQTElDQVRJT04jYXBwLTEifQ
+      responses:
+        "200":
+          description: List of submitted card applications with next page cursor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCardApplicationsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /v1/card-applications/{id}/approve:
     post:
       operationId: approveCardApplication
@@ -262,15 +296,6 @@ components:
       schema:
         type: string
       example: usr_abc123xyz
-    UserEmail:
-      name: X-User-Email
-      in: header
-      required: true
-      description: Authenticated email supplied by API Gateway from the Cognito identity.
-      schema:
-        type: string
-        format: email
-      example: user@example.com
     CustomerRoles:
       name: X-User-Roles
       in: header
@@ -292,6 +317,15 @@ components:
       schema:
         type: string
   responses:
+    BadRequest:
+      description: Invalid request payload or query parameter.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            code: BAD_REQUEST
+            message: Invalid request format or parameters
     Unauthorized:
       description: Missing authenticated identity.
       content:
@@ -476,3 +510,17 @@ components:
         created_at:
           type: string
           format: date-time
+
+    ListCardApplicationsResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CardApplicationResponse"
+        next_cursor:
+          type: string
+          description: Cursor token to pass to subsequent query to retrieve the next page of results. Omitted when no more pages exist.
+          example: eyJQSyI6IkNVU1RPTUVSI2N1c3QtMSIsIlNLIjoiQVBQTElDQVRJT04jYXBwLTEifQ

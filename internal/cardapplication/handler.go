@@ -24,8 +24,8 @@ func NewHandler(s Service) *Handler {
 	return &Handler{service: s}
 }
 
-// SubmitCardApplication handles the submission of a new card application.
-func (h *Handler) SubmitCardApplication(c *gin.Context) {
+// CreateCardApplication handles the submission of a new card application.
+func (h *Handler) CreateCardApplication(c *gin.Context) {
 	var request CardApplicationRequest
 	if err := decodeStrictJSON(c, &request); err != nil {
 		logger.ErrorContext(c.Request.Context(), "failed to decode request", "error", err)
@@ -64,7 +64,57 @@ func (h *Handler) SubmitCardApplication(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, CardApplicationResponse{
+	c.JSON(http.StatusCreated, toCardApplicationResponse(application))
+}
+
+// ListSubmittedCardApplications returns card applications submitted by the authenticated customer.
+func (h *Handler) ListSubmittedCardApplications(c *gin.Context) {
+	customerID, ok := middleware.UserIDFromContext(c.Request.Context())
+	if !ok {
+		apiErr := apperrors.Unauthorized("User is not authenticated")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	var query ListCardApplicationsQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		apiErr := apperrors.BadRequest("Invalid query parameters")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	applications, nextCursor, err := h.service.ListApplicationsByCustomer(
+		c.Request.Context(),
+		customerID,
+		query.Limit,
+		query.Cursor,
+	)
+	if err != nil {
+		var apiErr *apperrors.ErrorResponse
+		if stderrors.As(err, &apiErr) {
+			c.JSON(apiErr.StatusCode(), apiErr)
+			return
+		}
+
+		logger.ErrorContext(c.Request.Context(), "failed to list card applications", "customer_id", customerID, "error", err)
+		internalErr := apperrors.InternalServerError()
+		c.JSON(internalErr.StatusCode(), internalErr)
+		return
+	}
+
+	items := make([]CardApplicationResponse, 0, len(applications))
+	for _, app := range applications {
+		items = append(items, toCardApplicationResponse(app))
+	}
+
+	c.JSON(http.StatusOK, ListCardApplicationsResponse{
+		Items:      items,
+		NextCursor: nextCursor,
+	})
+}
+
+func toCardApplicationResponse(application CardApplication) CardApplicationResponse {
+	return CardApplicationResponse{
 		ID:                   application.ID,
 		CustomerID:           application.CustomerID,
 		Status:               string(application.Status),
@@ -74,8 +124,8 @@ func (h *Handler) SubmitCardApplication(c *gin.Context) {
 		DecisionBy:           application.DecisionBy,
 		DecisionReason:       application.DecisionReason,
 		DecisionAt:           application.DecisionAt,
-		CreatedAt:            application.CreatedAt.Format(time.RFC3339Nano),
-	})
+		CreatedAt:            application.CreatedAt.Format(time.RFC3339),
+	}
 }
 
 func decodeStrictJSON(c *gin.Context, destination any) error {
@@ -92,6 +142,5 @@ func decodeStrictJSON(c *gin.Context, destination any) error {
 		}
 		return err
 	}
-
 	return nil
 }

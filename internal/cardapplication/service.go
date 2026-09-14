@@ -2,16 +2,28 @@ package cardapplication
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
+	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/google/uuid"
 )
 
-// Service submits card applications.
+// Service submits and manages card applications.
 type Service interface {
 	CreateCardApplication(ctx context.Context, customerID string, request CardApplicationRequest) (CardApplication, error)
+	ListApplicationsByCustomer(
+		ctx context.Context,
+		customerID string,
+		limit int32,
+		cursor string,
+	) ([]CardApplication, string, error)
 }
 
 // Service implements card application use cases.
@@ -58,7 +70,6 @@ func (s *service) CreateCardApplication(
 	}
 
 	age := now.Year() - dateOfBirth.Year()
-
 	isMonthBeforeBirthday := now.Month() < dateOfBirth.Month()
 	isSameMonthBeforeDay := now.Month() == dateOfBirth.Month() && now.Day() < dateOfBirth.Day()
 
@@ -129,4 +140,74 @@ func (s *service) CreateCardApplication(
 	}
 
 	return application, nil
+}
+
+// ListApplicationsByCustomer retrieves a page of card applications submitted by a customer.
+func (s *service) ListApplicationsByCustomer(
+	ctx context.Context,
+	customerID string,
+	limit int32,
+	cursor string,
+) ([]CardApplication, string, error) {
+	dbCursor, err := DecodeCursor(cursor)
+	if err != nil {
+		return nil, "", apperrors.BadRequest("Invalid pagination cursor")
+	}
+
+	apps, nextKey, err := s.repository.ListCardApplicationsByCustomer(ctx, customerID, limit, dbCursor)
+	if err != nil {
+		return nil, "", err
+	}
+
+	nextCursor, err := EncodeCursor(nextKey)
+	if err != nil {
+		return nil, "", fmt.Errorf("encode next cursor: %w", err)
+	}
+
+	return apps, nextCursor, nil
+}
+
+// EncodeCursor serializes a DynamoDB LastEvaluatedKey map into a URL-safe base64 string.
+// Returns an empty string if the cursor map is empty.
+func EncodeCursor(cursor map[string]dynamodbtypes.AttributeValue) (string, error) {
+	if len(cursor) == 0 {
+		return "", nil
+	}
+
+	var raw map[string]any
+	if err := attributevalue.UnmarshalMap(cursor, &raw); err != nil {
+		return "", fmt.Errorf("unmarshal cursor: %w", err)
+	}
+
+	bytes, err := json.Marshal(raw)
+	if err != nil {
+		return "", fmt.Errorf("marshal cursor json: %w", err)
+	}
+
+	return base64.RawURLEncoding.EncodeToString(bytes), nil
+}
+
+// DecodeCursor deserializes a URL-safe base64 string back into a DynamoDB AttributeValue map.
+// Returns nil if the cursor string is empty.
+func DecodeCursor(cursorStr string) (map[string]dynamodbtypes.AttributeValue, error) {
+	if cursorStr == "" {
+		return nil, nil
+	}
+
+	bytes, err := base64.RawURLEncoding.DecodeString(cursorStr)
+	if err != nil {
+		return nil, fmt.Errorf("decode base64 cursor: %w", err)
+	}
+
+	var raw map[string]any
+	if err := json.Unmarshal(bytes, &raw); err != nil {
+		return nil, fmt.Errorf("unmarshal cursor json: %w", err)
+	}
+
+	cursor, err := attributevalue.MarshalMap(raw)
+	if err != nil {
+		return nil, fmt.Errorf("marshal cursor attribute values: %w", err)
+	}
+
+	return cursor, nil
 }

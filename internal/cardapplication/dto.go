@@ -27,3 +27,15 @@ type CardApplicationResponse struct {
 	DecisionAt           *time.Time `json:"decision_at,omitempty"`
 	CreatedAt            string     `json:"created_at"`
 }
+
+// ListCardApplicationsQuery represents query parameters for listing card applications.
+type ListCardApplicationsQuery struct {
+	Limit  int32  `form:"limit" binding:"omitempty,min=1"`
+	Cursor string `form:"cursor"`
+}
+
+// ListCardApplicationsResponse is the paginated envelope returned to the client.
+type ListCardApplicationsResponse struct {
+	Items      []CardApplicationResponse `json:"items"`
+	NextCursor string                    `json:"next_cursor,omitempty"`
+}

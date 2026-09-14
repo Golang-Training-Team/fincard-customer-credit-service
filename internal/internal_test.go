@@ -1,9 +1,9 @@
 package internal_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,10 +21,17 @@ import (
 	"github.com/Golang-Training-Team/pkg/common/middleware"
 )
 
-type mockCardAppService struct{}
+type mockCardAppService struct {
+	listCalls int
+}
 
 func (m *mockCardAppService) CreateCardApplication(_ context.Context, _ string, _ cardapplication.CardApplicationRequest) (cardapplication.CardApplication, error) {
 	return cardapplication.CardApplication{ID: "mock-id"}, nil
+}
+
+func (m *mockCardAppService) ListApplicationsByCustomer(_ context.Context, _ string, _ int32, _ string) ([]cardapplication.CardApplication, string, error) {
+	m.listCalls++
+	return []cardapplication.CardApplication{{ID: "mock-id"}}, "", nil
 }
 
 // mockDB implements health.DynamoDBPinger for router-level tests.
@@ -262,51 +269,61 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 
 func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 	router := newTestRouter(&mockDB{})
+
+	bodyBytes, _ := json.Marshal(cardapplication.CardApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 650})
+	request := httptest.NewRequest(http.MethodPost, "/v1/card-applications", bytes.NewBuffer(bodyBytes))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set(middleware.UserIDHeader, "customer-1")
+	request.Header.Set(middleware.UserRolesHeader, middleware.RoleCustomer)
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	}
+}
+
+func TestRouter_CardApplicationListAuthorization(t *testing.T) {
+	cardAppService := &mockCardAppService{}
+	gin.SetMode(gin.TestMode)
+	router := internal.NewRouter(
+		health.NewHandler(&mockDB{}),
+		customer.NewHandler(&mockProfileCreator{}),
+		cardapplication.NewHandler(cardAppService),
+	)
+
 	tests := []struct {
 		name       string
-		path       string
-		role       string
-		body       string
+		userID     string
+		roles      string
 		wantStatus int
+		wantCalls  int
 	}{
-		{
-			name:       "create",
-			path:       "/v1/card-applications",
-			role:       middleware.RoleCustomer,
-			body:       `{"credit_limit_requested":50000000,"mock_score":650}`,
-			wantStatus: http.StatusCreated,
-		},
-		{
-			name:       "approve",
-			path:       "/v1/card-applications/application-1/approve",
-			role:       middleware.RoleCreditOfficer,
-			wantStatus: http.StatusOK,
-		},
-		{
-			name:       "reject",
-			path:       "/v1/card-applications/application-1/reject",
-			role:       middleware.RoleCreditOfficer,
-			wantStatus: http.StatusOK,
-		},
+		{name: "missing identity", roles: middleware.RoleCustomer, wantStatus: http.StatusUnauthorized},
+		{name: "missing role", userID: "usr_abc123xyz", wantStatus: http.StatusForbidden},
+		{name: "wrong role", userID: "usr_abc123xyz", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusForbidden},
+		{name: "customer role", userID: "usr_abc123xyz", roles: middleware.RoleCustomer, wantStatus: http.StatusOK, wantCalls: 1},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			var body io.Reader
-			if test.body != "" {
-				body = strings.NewReader(test.body)
+			cardAppService.listCalls = 0
+			request := httptest.NewRequest(http.MethodGet, "/v1/card-applications/me", nil)
+			if test.userID != "" {
+				request.Header.Set(middleware.UserIDHeader, test.userID)
 			}
-			request := httptest.NewRequest(http.MethodPost, test.path, body)
-			if test.body != "" {
-				request.Header.Set("Content-Type", "application/json")
+			if test.roles != "" {
+				request.Header.Set(middleware.UserRolesHeader, test.roles)
 			}
-			request.Header.Set(middleware.UserIDHeader, "customer-1")
-			request.Header.Set(middleware.UserRolesHeader, test.role)
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
 
 			if recorder.Code != test.wantStatus {
 				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
+			}
+			if cardAppService.listCalls != test.wantCalls {
+				t.Fatalf("list calls = %d, want %d", cardAppService.listCalls, test.wantCalls)
 			}
 		})
 	}

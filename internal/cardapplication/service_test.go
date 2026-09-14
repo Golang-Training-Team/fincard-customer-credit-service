@@ -8,11 +8,16 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 type mockServiceRepository struct {
 	createErr error
 	app       *CardApplication
+	listApps  []CardApplication
+	listErr   error
+	nextKey   map[string]dynamodbtypes.AttributeValue
+	listFn    func(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
 }
 
 func (m *mockServiceRepository) CreateCardApplication(ctx context.Context, app *CardApplication) error {
@@ -24,11 +29,14 @@ func (m *mockServiceRepository) CreateCardApplication(ctx context.Context, app *
 func (m *mockServiceRepository) GetCardApplicationByID(_ context.Context, _ string, _ string) (*CardApplication, error) {
 	return nil, nil
 }
-func (m *mockServiceRepository) ListCardApplicationsByCustomer(_ context.Context, _ string) ([]CardApplication, error) {
-	return nil, nil
+func (m *mockServiceRepository) ListCardApplicationsByCustomer(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
+	if m.listFn != nil {
+		return m.listFn(ctx, customerID, limit, cursor)
+	}
+	return m.listApps, m.nextKey, m.listErr
 }
-func (m *mockServiceRepository) ListCardApplicationsByStatus(_ context.Context, _ Status) ([]CardApplication, error) {
-	return nil, nil
+func (m *mockServiceRepository) ListCardApplicationsByStatus(_ context.Context, _ Status, _ int32, _ map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
+	return nil, nil, nil
 }
 func (m *mockServiceRepository) ApproveCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string) error {
 	return nil
@@ -166,6 +174,97 @@ func TestService_CreateCardApplication(t *testing.T) {
 		_, err := service.CreateCardApplication(context.Background(), "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
 		if !errors.Is(err, expectedErr) {
 			t.Errorf("Expected error %v, got %v", expectedErr, err)
+		}
+	})
+}
+
+func TestService_ListApplicationsByCustomer(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		expected := []CardApplication{
+			{ID: "app-1", CustomerID: "cust-1", Status: StatusApproved},
+			{ID: "app-2", CustomerID: "cust-1", Status: StatusUnderReview},
+		}
+		repo := &mockServiceRepository{listApps: expected}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		apps, nextCursor, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 10, "")
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+		if len(apps) != 2 {
+			t.Fatalf("Expected 2 apps, got %d", len(apps))
+		}
+		if apps[0].ID != "app-1" || apps[1].ID != "app-2" {
+			t.Errorf("Unexpected applications returned: %+v", apps)
+		}
+		if nextCursor != "" {
+			t.Errorf("Expected empty nextCursor, got %q", nextCursor)
+		}
+	})
+
+
+	t.Run("repository error", func(t *testing.T) {
+		expectedErr := errors.New("db query error")
+		repo := &mockServiceRepository{listErr: expectedErr}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		_, _, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 10, "")
+		if !errors.Is(err, expectedErr) {
+			t.Errorf("Expected error %v, got %v", expectedErr, err)
+		}
+	})
+
+	t.Run("invalid cursor returns bad request", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		_, _, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 10, "invalid-cursor-value!@#$")
+		if err == nil {
+			t.Fatal("Expected error for invalid cursor string")
+		}
+	})
+
+	t.Run("pagination with cursor roundtrip", func(t *testing.T) {
+		nextKey := map[string]dynamodbtypes.AttributeValue{
+			"SK": &dynamodbtypes.AttributeValueMemberS{Value: "APPLICATION#app-1"},
+		}
+		repo := &mockServiceRepository{
+			listFn: func(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
+				if cursor == nil {
+					return []CardApplication{{ID: "app-1", CustomerID: customerID}}, nextKey, nil
+				}
+				// Verify cursor received
+				sk, ok := cursor["SK"].(*dynamodbtypes.AttributeValueMemberS)
+				if !ok || sk.Value != "APPLICATION#app-1" {
+					t.Errorf("Expected cursor with APPLICATION#app-1, got %v", cursor)
+				}
+				return []CardApplication{{ID: "app-2", CustomerID: customerID}}, nil, nil
+			},
+		}
+		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+
+		// Page 1
+		apps1, nextCursor1, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 1, "")
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+		if len(apps1) != 1 || apps1[0].ID != "app-1" {
+			t.Fatalf("Expected app-1 on page 1, got %+v", apps1)
+		}
+		if nextCursor1 == "" {
+			t.Fatal("Expected nextCursor1 to be non-empty")
+		}
+
+		// Page 2
+		apps2, nextCursor2, err := service.ListApplicationsByCustomer(context.Background(), "cust-1", 1, nextCursor1)
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+		if len(apps2) != 1 || apps2[0].ID != "app-2" {
+			t.Fatalf("Expected app-2 on page 2, got %+v", apps2)
+		}
+		if nextCursor2 != "" {
+			t.Errorf("Expected empty nextCursor2 on final page, got %q", nextCursor2)
 		}
 	})
 }
