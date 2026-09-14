@@ -3,335 +3,169 @@ package cardapplication
 import (
 	"context"
 	"errors"
-	"reflect"
 	"testing"
 	"time"
 
-	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 )
 
-type mockRepository struct {
-	createdApplication    *CardApplication
-	createErr             error
-	getApplication        *CardApplication
-	getErr                error
-	listByCustomerApps    []CardApplication
-	listByCustomerErr     error
-	listByStatusApps      []CardApplication
-	listByStatusErr       error
-	approveErr            error
-	rejectErr             error
-	approveCalls          int
-	rejectCalls           int
-	lastApproveCustomerID string
-	lastApproveAppID      string
-	lastApproveLimit      int64
-	lastApproveBy         string
-	lastApproveReason     string
-	lastRejectCustomerID  string
-	lastRejectAppID       string
-	lastRejectBy          string
-	lastRejectReason      string
+type mockServiceRepository struct {
+	createErr error
+	app       *CardApplication
 }
 
-func (m *mockRepository) CreateCardApplication(_ context.Context, application *CardApplication) error {
-	m.createdApplication = application
+func (m *mockServiceRepository) CreateCardApplication(ctx context.Context, app *CardApplication) error {
+	m.app = app
 	return m.createErr
 }
 
-func (m *mockRepository) GetCardApplicationByID(_ context.Context, applicationID, customerID string) (*CardApplication, error) {
-	return m.getApplication, m.getErr
+// Dummy implementations for Repository interface
+func (m *mockServiceRepository) GetCardApplicationByID(_ context.Context, _ string, _ string) (*CardApplication, error) {
+	return nil, nil
+}
+func (m *mockServiceRepository) ListCardApplicationsByCustomer(_ context.Context, _ string) ([]CardApplication, error) {
+	return nil, nil
+}
+func (m *mockServiceRepository) ListCardApplicationsByStatus(_ context.Context, _ Status) ([]CardApplication, error) {
+	return nil, nil
+}
+func (m *mockServiceRepository) ApproveCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string) error {
+	return nil
+}
+func (m *mockServiceRepository) RejectCardApplication(_ context.Context, _ string, _ string, _ string, _ string) error {
+	return nil
 }
 
-func (m *mockRepository) ListCardApplicationsByCustomer(_ context.Context, customerID string) ([]CardApplication, error) {
-	return m.listByCustomerApps, m.listByCustomerErr
+type mockRuleService struct {
+	rule cardrule.CardRule
+	err  error
 }
 
-func (m *mockRepository) ListCardApplicationsByStatus(_ context.Context, status Status) ([]CardApplication, error) {
-	return m.listByStatusApps, m.listByStatusErr
+func (m *mockRuleService) GetCardRule(_ context.Context) (cardrule.CardRule, error) {
+	return m.rule, m.err
 }
 
-func (m *mockRepository) ApproveCardApplication(
-	_ context.Context,
-	customerID string,
-	applicationID string,
-	approvedCreditLimit int64,
-	decisionBy string,
-	decisionReason string,
-) error {
-	m.approveCalls++
-	m.lastApproveCustomerID = customerID
-	m.lastApproveAppID = applicationID
-	m.lastApproveLimit = approvedCreditLimit
-	m.lastApproveBy = decisionBy
-	m.lastApproveReason = decisionReason
-	return m.approveErr
+type mockProfileService struct {
+	profile customer.Profile
+	err     error
 }
 
-func (m *mockRepository) RejectCardApplication(
-	_ context.Context,
-	customerID string,
-	applicationID string,
-	decisionBy string,
-	decisionReason string,
-) error {
-	m.rejectCalls++
-	m.lastRejectCustomerID = customerID
-	m.lastRejectAppID = applicationID
-	m.lastRejectBy = decisionBy
-	m.lastRejectReason = decisionReason
-	return m.rejectErr
+func (m *mockProfileService) CreateProfile(ctx context.Context, input customer.CreateProfileInput) (customer.Profile, error) {
+	return customer.Profile{}, nil
 }
 
-func TestService_CreateApplication_Success(t *testing.T) {
-	mockRepo := &mockRepository{}
-	svc := NewService(mockRepo).(*service)
-
-	fixedTime := time.Date(2026, time.September, 13, 10, 0, 0, 0, time.UTC)
-	svc.now = func() time.Time { return fixedTime }
-	svc.newID = func() string { return "test-app-id-123" }
-
-	input := CreateApplicationInput{
-		CustomerID:           "cust-456",
-		RequestedCreditLimit: 50000000,
-		MonthlyIncome:        25000000,
-		Score:                720,
-	}
-
-	app, err := svc.CreateApplication(context.Background(), input)
-	if err != nil {
-		t.Fatalf("CreateApplication() unexpected error: %v", err)
-	}
-
-	want := &CardApplication{
-		ID:                   "test-app-id-123",
-		CustomerID:           "cust-456",
-		Status:               StatusUnderReview,
-		RequestedCreditLimit: 50000000,
-		MonthlyIncome:        25000000,
-		Score:                720,
-		CreatedAt:            fixedTime,
-		UpdatedAt:            fixedTime,
-	}
-
-	if !reflect.DeepEqual(app, want) {
-		t.Errorf("CreateApplication() got = %#v, want %#v", app, want)
-	}
-
-	if !reflect.DeepEqual(mockRepo.createdApplication, want) {
-		t.Errorf("repository received %#v, want %#v", mockRepo.createdApplication, want)
-	}
+func (m *mockProfileService) GetProfile(_ context.Context, _ string) (customer.Profile, error) {
+	return m.profile, m.err
 }
 
-func TestService_CreateApplication_ValidationErrors(t *testing.T) {
-	svc := NewService(&mockRepository{})
+func TestService_CreateCardApplication(t *testing.T) {
+	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
-	tests := []struct {
-		name  string
-		input CreateApplicationInput
-		field string
-	}{
-		{
-			name: "missing customer ID",
-			input: CreateApplicationInput{
-				CustomerID:           "",
-				RequestedCreditLimit: 1000,
-				MonthlyIncome:        1000,
-			},
-			field: "customer_id",
-		},
-		{
-			name: "invalid requested credit limit",
-			input: CreateApplicationInput{
-				CustomerID:           "cust-1",
-				RequestedCreditLimit: 0,
-				MonthlyIncome:        1000,
-			},
-			field: "requested_credit_limit",
-		},
-		{
-			name: "invalid monthly income",
-			input: CreateApplicationInput{
-				CustomerID:           "cust-1",
-				RequestedCreditLimit: 1000,
-				MonthlyIncome:        -500,
-			},
-			field: "monthly_income",
-		},
+	defaultRule := cardrule.CardRule{
+		AutoApproveScore:  500, // mockScore is 660, so this allows auto approve
+		ManualReviewScore: 400,
+		MinAge:            21,        // mockAge is 21
+		MinIncome:         4_000_000, // mockIncome is 4_000_000
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.CreateApplication(context.Background(), tc.input)
-			if err == nil {
-				t.Fatalf("expected validation error, got nil")
-			}
-			var appErr *apperrors.ErrorResponse
-			if !errors.As(err, &appErr) || appErr.Code != string(apperrors.ErrValidation) {
-				t.Fatalf("expected validation error, got %v", err)
-			}
-			details, ok := appErr.Details.(map[string]string)
-			if !ok || details[tc.field] == "" {
-				t.Errorf("expected field error for %q, got details: %#v", tc.field, appErr.Details)
-			}
-		})
+	defaultProfile := customer.Profile{
+		DateOfBirth:   "2005-08-28", // age 21 at 2026-08-28
+		MonthlyIncome: 4_000_000,
 	}
-}
 
-func TestService_CreateApplication_RepoError(t *testing.T) {
-	wantErr := errors.New("db error")
-	mockRepo := &mockRepository{createErr: wantErr}
-	svc := NewService(mockRepo)
+	t.Run("auto approved", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		ruleService := &mockRuleService{rule: defaultRule}
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
+		service.now = func() time.Time { return mockTime }
 
-	_, err := svc.CreateApplication(context.Background(), CreateApplicationInput{
-		CustomerID:           "cust-1",
-		RequestedCreditLimit: 1000,
-		MonthlyIncome:        1000,
-	})
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("CreateApplication() error = %v, want %v", err, wantErr)
-	}
-}
+		input := CardApplicationRequest{
+			CreditLimitRequested: 50_000_000,
+		}
 
-func TestService_GetApplicationByID(t *testing.T) {
-	mockRepo := &mockRepository{
-		getApplication: &CardApplication{
-			ID:         "app-1",
-			CustomerID: "cust-1",
-		},
-	}
-	svc := NewService(mockRepo)
-
-	t.Run("success", func(t *testing.T) {
-		app, err := svc.GetApplicationByID(context.Background(), "app-1", "cust-1")
+		app, err := service.CreateCardApplication(context.Background(), "cust-1", input)
 		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
+			t.Fatalf("Unexpected error: %v", err)
 		}
-		if app.ID != "app-1" {
-			t.Errorf("got ID %q, want %q", app.ID, "app-1")
+
+		if app.Status != StatusApproved {
+			t.Errorf("Expected APPROVED, got %v", app.Status)
+		}
+		if app.ApprovedCreditLimit != 12_000_000 {
+			t.Errorf("Expected 12m limit (min 12m or 50m), got %v", app.ApprovedCreditLimit)
+		}
+		if app.DecisionType != DecisionTypeAuto {
+			t.Errorf("Expected DecisionType AUTO, got %v", app.DecisionType)
+		}
+
+		if repo.app == nil {
+			t.Fatal("Expected application to be persisted")
+		}
+		if repo.app.CustomerID != "cust-1" {
+			t.Errorf("Expected customer ID cust-1 in repo, got %v", repo.app.CustomerID)
 		}
 	})
 
-	t.Run("validation error - missing application ID", func(t *testing.T) {
-		_, err := svc.GetApplicationByID(context.Background(), "", "cust-1")
-		if err == nil {
-			t.Fatal("expected error, got nil")
+	t.Run("under review due to low score", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		reviewRule := cardrule.CardRule{
+			AutoApproveScore:  700, // mockScore is 660, so it misses auto approve
+			ManualReviewScore: 600, // mockScore is 660, so it hits manual review
+			MinAge:            21,
+			MinIncome:         4_000_000,
 		}
-	})
+		ruleService := &mockRuleService{rule: reviewRule}
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
+		service.now = func() time.Time { return mockTime }
 
-	t.Run("validation error - missing customer ID", func(t *testing.T) {
-		_, err := svc.GetApplicationByID(context.Background(), "app-1", "")
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
-	})
-}
-
-func TestService_ListApplicationsByCustomer(t *testing.T) {
-	mockRepo := &mockRepository{
-		listByCustomerApps: []CardApplication{{ID: "app-1"}, {ID: "app-2"}},
-	}
-	svc := NewService(mockRepo)
-
-	t.Run("success", func(t *testing.T) {
-		apps, err := svc.ListApplicationsByCustomer(context.Background(), "cust-1")
+		app, err := service.CreateCardApplication(context.Background(), "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
 		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
+			t.Fatalf("Unexpected error: %v", err)
 		}
-		if len(apps) != 2 {
-			t.Fatalf("got %d apps, want 2", len(apps))
-		}
-	})
 
-	t.Run("validation error", func(t *testing.T) {
-		_, err := svc.ListApplicationsByCustomer(context.Background(), "")
-		if err == nil {
-			t.Fatal("expected error, got nil")
+		if app.Status != StatusUnderReview {
+			t.Errorf("Expected UNDER_REVIEW, got %v", app.Status)
 		}
 	})
-}
 
-func TestService_ListApplicationsByStatus(t *testing.T) {
-	mockRepo := &mockRepository{
-		listByStatusApps: []CardApplication{{ID: "app-1", Status: StatusUnderReview}},
-	}
-	svc := NewService(mockRepo)
+	t.Run("rejected due to age", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		// mockAge in service is 21, so MinAge=22 will cause rejection
+		strictRule := cardrule.CardRule{
+			AutoApproveScore:  500,
+			ManualReviewScore: 400,
+			MinAge:            22,
+			MinIncome:         4_000_000,
+		}
+		ruleService := &mockRuleService{rule: strictRule}
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
+		service.now = func() time.Time { return mockTime }
 
-	t.Run("success", func(t *testing.T) {
-		apps, err := svc.ListApplicationsByStatus(context.Background(), StatusUnderReview)
+		app, err := service.CreateCardApplication(context.Background(), "cust-2", CardApplicationRequest{CreditLimitRequested: 50_000_000})
 		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
+			t.Fatalf("Unexpected error: %v", err)
 		}
-		if len(apps) != 1 {
-			t.Fatalf("got %d apps, want 1", len(apps))
+
+		if app.Status != StatusRejected {
+			t.Errorf("Expected REJECTED, got %v", app.Status)
 		}
 	})
 
-	t.Run("validation error - invalid status", func(t *testing.T) {
-		_, err := svc.ListApplicationsByStatus(context.Background(), Status("UNKNOWN"))
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
-	})
-}
+	t.Run("repository error", func(t *testing.T) {
+		expectedErr := errors.New("db error")
+		repo := &mockServiceRepository{createErr: expectedErr}
+		ruleService := &mockRuleService{rule: defaultRule}
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
+		service.now = func() time.Time { return mockTime }
 
-func TestService_ApproveApplication(t *testing.T) {
-	mockRepo := &mockRepository{}
-	svc := NewService(mockRepo)
-
-	t.Run("success", func(t *testing.T) {
-		err := svc.ApproveApplication(context.Background(), ApproveApplicationInput{
-			CustomerID:          "cust-1",
-			ApplicationID:       "app-1",
-			ApprovedCreditLimit: 10000000,
-			DecisionBy:          "officer-1",
-			DecisionReason:      "good credit profile",
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if mockRepo.approveCalls != 1 {
-			t.Fatalf("approveCalls = %d, want 1", mockRepo.approveCalls)
-		}
-		if mockRepo.lastApproveLimit != 10000000 {
-			t.Errorf("limit = %d, want 10000000", mockRepo.lastApproveLimit)
-		}
-	})
-
-	t.Run("validation errors", func(t *testing.T) {
-		err := svc.ApproveApplication(context.Background(), ApproveApplicationInput{})
-		if err == nil {
-			t.Fatal("expected validation error, got nil")
-		}
-	})
-}
-
-func TestService_RejectApplication(t *testing.T) {
-	mockRepo := &mockRepository{}
-	svc := NewService(mockRepo)
-
-	t.Run("success", func(t *testing.T) {
-		err := svc.RejectApplication(context.Background(), RejectApplicationInput{
-			CustomerID:     "cust-1",
-			ApplicationID:  "app-1",
-			DecisionBy:     "officer-1",
-			DecisionReason: "low income",
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if mockRepo.rejectCalls != 1 {
-			t.Fatalf("rejectCalls = %d, want 1", mockRepo.rejectCalls)
-		}
-		if mockRepo.lastRejectReason != "low income" {
-			t.Errorf("reason = %q, want 'low income'", mockRepo.lastRejectReason)
-		}
-	})
-
-	t.Run("validation errors", func(t *testing.T) {
-		err := svc.RejectApplication(context.Background(), RejectApplicationInput{})
-		if err == nil {
-			t.Fatal("expected validation error, got nil")
+		_, err := service.CreateCardApplication(context.Background(), "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
+		if !errors.Is(err, expectedErr) {
+			t.Errorf("Expected error %v, got %v", expectedErr, err)
 		}
 	})
 }

@@ -53,15 +53,25 @@ type Repository interface {
 	) error
 }
 
+// DynamoDBClient contains the DynamoDB operations required by the repository.
+//
+//nolint:lll
+type DynamoDBClient interface {
+	PutItem(ctx context.Context, params *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
+	GetItem(ctx context.Context, params *dynamodb.GetItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
+	Query(ctx context.Context, params *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
+	UpdateItem(ctx context.Context, params *dynamodb.UpdateItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error)
+}
+
 // Repository stores card applications in a DynamoDB single table.
 type repository struct {
-	client    *dynamodb.Client
+	client    DynamoDBClient
 	tableName string
 }
 
 // NewRepository creates a DynamoDB-backed card application repository.
 func NewRepository(
-	client *dynamodb.Client,
+	client DynamoDBClient,
 	tableName string,
 ) Repository {
 	return &repository{

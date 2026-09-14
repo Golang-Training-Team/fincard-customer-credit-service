@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+# [0.16.0] - 2026-09-12
+
+### Added
+
+- Extracted dynamic card application approval rules to a separate `cardrule` package.
+- Fetch card rule configuration (`AutoApproveScore`, `ManualReviewScore`, `MinAge`, `MinIncome`) dynamically from the DynamoDB shared data table.
+- Added fast-fail rejection logic for card applications that do not meet the minimum age or minimum income requirements.
+
 ## [0.15.0] - 2026-09-12
 
 ### Changed

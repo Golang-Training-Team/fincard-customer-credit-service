@@ -2,194 +2,131 @@ package cardapplication
 
 import (
 	"context"
-	"fmt"
 	"time"
 
-	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/google/uuid"
 )
 
-// CreateApplicationInput contains input parameters for creating a new card application.
-type CreateApplicationInput struct {
-	CustomerID           string
-	RequestedCreditLimit int64
-	MonthlyIncome        int64
-	Score                int
-}
-
-// ApproveApplicationInput contains input parameters for approving a card application.
-type ApproveApplicationInput struct {
-	CustomerID          string
-	ApplicationID       string
-	ApprovedCreditLimit int64
-	DecisionBy          string
-	DecisionReason      string
-}
-
-// RejectApplicationInput contains input parameters for rejecting a card application.
-type RejectApplicationInput struct {
-	CustomerID     string
-	ApplicationID  string
-	DecisionBy     string
-	DecisionReason string
-}
-
-// Service defines use cases for card applications.
+// Service submits card applications.
 type Service interface {
-	CreateApplication(ctx context.Context, input CreateApplicationInput) (*CardApplication, error)
-	GetApplicationByID(ctx context.Context, applicationID string, customerID string) (*CardApplication, error)
-	ListApplicationsByCustomer(ctx context.Context, customerID string) ([]CardApplication, error)
-	ListApplicationsByStatus(ctx context.Context, status Status) ([]CardApplication, error)
-	ApproveApplication(ctx context.Context, input ApproveApplicationInput) error
-	RejectApplication(ctx context.Context, input RejectApplicationInput) error
+	CreateCardApplication(ctx context.Context, customerID string, request CardApplicationRequest) (CardApplication, error)
 }
 
+// Service implements card application use cases.
 type service struct {
-	repository Repository
-	now        func() time.Time
-	newID      func() string
+	repository      Repository
+	ruleService     cardrule.Service
+	customerService customer.ProfileService
+	now             func() time.Time
 }
 
-var _ Service = (*service)(nil)
-
-// NewService creates a new card application service.
-func NewService(repository Repository) Service {
+// NewService creates a card application service.
+//
+//nolint:revive
+func NewService(repository Repository, ruleService cardrule.Service, customerService customer.ProfileService) *service {
 	return &service{
-		repository: repository,
-		now:        time.Now,
-		newID:      uuid.NewString,
+		repository:      repository,
+		ruleService:     ruleService,
+		customerService: customerService,
+		now:             time.Now,
 	}
 }
 
-// CreateApplication validates input, generates application ID and timestamps, and persists a new card application.
-func (s *service) CreateApplication(ctx context.Context, input CreateApplicationInput) (*CardApplication, error) {
-	fieldErrors := make(map[string]string)
-	if input.CustomerID == "" {
-		fieldErrors["customer_id"] = "customer_id is required"
-	}
-	if input.RequestedCreditLimit <= 0 {
-		fieldErrors["requested_credit_limit"] = "requested_credit_limit must be greater than 0"
-	}
-	if input.MonthlyIncome <= 0 {
-		fieldErrors["monthly_income"] = "monthly_income must be greater than 0"
-	}
-	if len(fieldErrors) > 0 {
-		return nil, apperrors.ValidationError(fieldErrors)
+// SubmitApplication runs auto-scoring and persists a new card application.
+//
+//nolint:funlen
+func (s *service) CreateCardApplication(
+	ctx context.Context, customerID string, request CardApplicationRequest,
+) (CardApplication, error) {
+	now := s.now().UTC()
+
+	rule, err := s.ruleService.GetCardRule(ctx)
+	if err != nil {
+		return CardApplication{}, err
 	}
 
-	now := s.now().UTC()
-	app := &CardApplication{
-		ID:                   s.newID(),
-		CustomerID:           input.CustomerID,
-		Status:               StatusUnderReview,
-		RequestedCreditLimit: input.RequestedCreditLimit,
-		MonthlyIncome:        input.MonthlyIncome,
-		Score:                input.Score,
+	profile, err := s.customerService.GetProfile(ctx, customerID)
+	if err != nil {
+		return CardApplication{}, err
+	}
+
+	dateOfBirth, err := time.Parse(time.DateOnly, profile.DateOfBirth)
+	if err != nil {
+		return CardApplication{}, err
+	}
+
+	age := now.Year() - dateOfBirth.Year()
+
+	isMonthBeforeBirthday := now.Month() < dateOfBirth.Month()
+	isSameMonthBeforeDay := now.Month() == dateOfBirth.Month() && now.Day() < dateOfBirth.Day()
+
+	if isMonthBeforeBirthday || isSameMonthBeforeDay {
+		age--
+	}
+
+	mockScore := request.MockScore
+	if mockScore == 0 {
+		mockScore = 650
+	}
+
+	var status Status
+	var approvedLimit int64
+	var decisionReason string
+	var decisionBy string
+	var decisionType DecisionType
+
+	system := "SYSTEM"
+
+	switch {
+	case age < rule.MinAge || profile.MonthlyIncome < rule.MinIncome:
+		status = StatusRejected
+		decisionReason = "Age or income below minimum requirements"
+		decisionBy = system
+		decisionType = DecisionTypeAuto
+
+	case mockScore >= rule.AutoApproveScore:
+		status = StatusApproved
+		approvedLimit = min(3*profile.MonthlyIncome, request.CreditLimitRequested)
+		decisionReason = "Automated rules passed"
+		decisionBy = system
+		decisionType = DecisionTypeAuto
+
+	case mockScore >= rule.ManualReviewScore:
+		status = StatusUnderReview
+
+	default:
+		status = StatusRejected
+		decisionReason = "Automated rules failed"
+		decisionBy = system
+		decisionType = DecisionTypeAuto
+	}
+
+	var decisionAt *time.Time
+	if status != StatusUnderReview {
+		decisionAt = &now
+	}
+
+	application := CardApplication{
+		ID:                   uuid.NewString(),
+		CustomerID:           customerID,
+		Status:               status,
+		RequestedCreditLimit: request.CreditLimitRequested,
+		MonthlyIncome:        profile.MonthlyIncome,
+		Score:                mockScore,
+		ApprovedCreditLimit:  approvedLimit,
+		DecisionType:         decisionType,
+		DecisionBy:           decisionBy,
+		DecisionReason:       decisionReason,
+		DecisionAt:           decisionAt,
 		CreatedAt:            now,
 		UpdatedAt:            now,
 	}
 
-	if err := s.repository.CreateCardApplication(ctx, app); err != nil {
-		return nil, err
+	if err := s.repository.CreateCardApplication(ctx, &application); err != nil {
+		return CardApplication{}, err
 	}
 
-	return app, nil
-}
-
-// GetApplicationByID validates query parameters and retrieves a card application by ID and customer ID.
-func (s *service) GetApplicationByID(
-	ctx context.Context,
-	applicationID string,
-	customerID string,
-) (*CardApplication, error) {
-	fieldErrors := make(map[string]string)
-	if applicationID == "" {
-		fieldErrors["application_id"] = "application_id is required"
-	}
-	if customerID == "" {
-		fieldErrors["customer_id"] = "customer_id is required"
-	}
-	if len(fieldErrors) > 0 {
-		return nil, apperrors.ValidationError(fieldErrors)
-	}
-
-	return s.repository.GetCardApplicationByID(ctx, applicationID, customerID)
-}
-
-// ListApplicationsByCustomer validates customer ID and retrieves all card applications for that customer.
-func (s *service) ListApplicationsByCustomer(ctx context.Context, customerID string) ([]CardApplication, error) {
-	if customerID == "" {
-		return nil, apperrors.ValidationError(map[string]string{
-			"customer_id": "customer_id is required",
-		})
-	}
-
-	return s.repository.ListCardApplicationsByCustomer(ctx, customerID)
-}
-
-// ListApplicationsByStatus validates status and retrieves all card applications with that status.
-func (s *service) ListApplicationsByStatus(ctx context.Context, status Status) ([]CardApplication, error) {
-	switch status {
-	case StatusUnderReview, StatusApproved, StatusRejected:
-	default:
-		return nil, apperrors.ValidationError(map[string]string{
-			"status": fmt.Sprintf("invalid status %q", status),
-		})
-	}
-
-	return s.repository.ListCardApplicationsByStatus(ctx, status)
-}
-
-// ApproveApplication validates approval inputs and marks the card application as APPROVED.
-func (s *service) ApproveApplication(ctx context.Context, input ApproveApplicationInput) error {
-	fieldErrors := make(map[string]string)
-	if input.CustomerID == "" {
-		fieldErrors["customer_id"] = "customer_id is required"
-	}
-	if input.ApplicationID == "" {
-		fieldErrors["application_id"] = "application_id is required"
-	}
-	if input.ApprovedCreditLimit <= 0 {
-		fieldErrors["approved_credit_limit"] = "approved_credit_limit must be greater than 0"
-	}
-	if input.DecisionBy == "" {
-		fieldErrors["decision_by"] = "decision_by is required"
-	}
-	if len(fieldErrors) > 0 {
-		return apperrors.ValidationError(fieldErrors)
-	}
-
-	return s.repository.ApproveCardApplication(
-		ctx,
-		input.CustomerID,
-		input.ApplicationID,
-		input.ApprovedCreditLimit,
-		input.DecisionBy,
-		input.DecisionReason,
-	)
-}
-
-// RejectApplication validates rejection inputs and marks the card application as REJECTED.
-func (s *service) RejectApplication(ctx context.Context, input RejectApplicationInput) error {
-	fieldErrors := make(map[string]string)
-	if input.CustomerID == "" {
-		fieldErrors["customer_id"] = "customer_id is required"
-	}
-	if input.ApplicationID == "" {
-		fieldErrors["application_id"] = "application_id is required"
-	}
-	if input.DecisionBy == "" {
-		fieldErrors["decision_by"] = "decision_by is required"
-	}
-	if len(fieldErrors) > 0 {
-		return apperrors.ValidationError(fieldErrors)
-	}
-
-	return s.repository.RejectCardApplication(
-		ctx,
-		input.CustomerID,
-		input.ApplicationID,
-		input.DecisionBy,
-		input.DecisionReason,
-	)
+	return application, nil
 }
