@@ -9,7 +9,6 @@ import (
 //nolint:revive
 type CardApplicationRequest struct {
 	CreditLimitRequested int64 `json:"credit_limit_requested" binding:"required,gt=0"`
-	MockScore            int   `json:"mock_score" binding:"required,gte=403,lte=706"`
 }
 
 // CardApplicationResponse is returned after a card application.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
@@ -87,7 +88,7 @@ func TestService_CreateCardApplication(t *testing.T) {
 	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
 	defaultRule := cardrule.CardRule{
-		AutoApproveScore:  500, // mockScore is 660, so this allows auto approve
+		AutoApproveScore:  500, // default score is 650, so this allows auto approve
 		ManualReviewScore: 400,
 		MinAge:            21,        // mockAge is 21
 		MinIncome:         4_000_000, // mockIncome is 4_000_000
@@ -110,7 +111,8 @@ func TestService_CreateCardApplication(t *testing.T) {
 			CreditLimitRequested: 50_000_000,
 		}
 
-		app, err := service.CreateCardApplication(context.Background(), "cust-1", input)
+		ctx := logger.WithCorrelationID(context.Background(), "corr-auto-123")
+		app, err := service.CreateCardApplication(ctx, "cust-1", input)
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
@@ -138,13 +140,47 @@ func TestService_CreateCardApplication(t *testing.T) {
 		if publisher.events[0].Data.CustomerID != "cust-1" {
 			t.Errorf("Expected event CustomerID cust-1, got %v", publisher.events[0].Data.CustomerID)
 		}
+		if publisher.events[0].Metadata.CorrelationID != "corr-auto-123" {
+			t.Errorf("Expected event CorrelationID corr-auto-123, got %v", publisher.events[0].Metadata.CorrelationID)
+		}
+		if !publisher.events[0].Data.DecisionAt.Equal(mockTime) {
+			t.Errorf("Expected event DecisionAt %v, got %v", mockTime, publisher.events[0].Data.DecisionAt)
+		}
+		if !publisher.events[0].Metadata.Timestamp.Equal(mockTime) {
+			t.Errorf("Expected event Timestamp %v, got %v", mockTime, publisher.events[0].Metadata.Timestamp)
+		}
+	})
+
+	t.Run("auto approved without correlation ID generates uuid", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		ruleService := &mockRuleService{rule: defaultRule}
+		custService := &mockProfileService{profile: defaultProfile}
+		publisher := &mockEventPublisher{}
+		service := NewService(repo, ruleService, custService, publisher)
+		service.now = func() time.Time { return mockTime }
+
+		input := CardApplicationRequest{
+			CreditLimitRequested: 50_000_000,
+		}
+
+		_, err := service.CreateCardApplication(context.Background(), "cust-1", input)
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+
+		if len(publisher.events) != 1 {
+			t.Fatalf("Expected 1 event published, got %d", len(publisher.events))
+		}
+		if publisher.events[0].Metadata.CorrelationID == "" || publisher.events[0].Metadata.CorrelationID == "cust-1" {
+			t.Errorf("Expected generated UUID correlation ID, got %q", publisher.events[0].Metadata.CorrelationID)
+		}
 	})
 
 	t.Run("under review due to low score", func(t *testing.T) {
 		repo := &mockServiceRepository{}
 		reviewRule := cardrule.CardRule{
-			AutoApproveScore:  700, // mockScore is 660, so it misses auto approve
-			ManualReviewScore: 600, // mockScore is 660, so it hits manual review
+			AutoApproveScore:  700, // default score is 650, so it misses auto approve
+			ManualReviewScore: 600, // default score is 650, so it hits manual review
 			MinAge:            21,
 			MinIncome:         4_000_000,
 		}
@@ -160,6 +196,34 @@ func TestService_CreateCardApplication(t *testing.T) {
 
 		if app.Status != StatusUnderReview {
 			t.Errorf("Expected UNDER_REVIEW, got %v", app.Status)
+		}
+	})
+
+	t.Run("dynamic mock score from context overrides default", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		reviewRule := cardrule.CardRule{
+			AutoApproveScore:  700,
+			ManualReviewScore: 600,
+			MinAge:            21,
+			MinIncome:         4_000_000,
+		}
+		ruleService := &mockRuleService{rule: reviewRule}
+		custService := &mockProfileService{profile: defaultProfile}
+		publisher := &mockEventPublisher{}
+		service := NewService(repo, ruleService, custService, publisher)
+		service.now = func() time.Time { return mockTime }
+
+		ctx := WithMockScore(context.Background(), 750)
+		app, err := service.CreateCardApplication(ctx, "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+
+		if app.Status != StatusApproved {
+			t.Errorf("Expected APPROVED due to mock score 750 >= 700, got %v", app.Status)
+		}
+		if app.Score != 750 {
+			t.Errorf("Expected score 750, got %d", app.Score)
 		}
 	})
 
@@ -296,6 +360,7 @@ func TestService_ApproveApplication(t *testing.T) {
 	defaultProfile := customer.Profile{
 		MonthlyIncome: 10_000,
 	}
+	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
 	t.Run("success", func(t *testing.T) {
 		repo := &mockServiceRepository{
@@ -307,9 +372,12 @@ func TestService_ApproveApplication(t *testing.T) {
 			},
 		}
 		custService := &mockProfileService{profile: defaultProfile}
-		service := NewService(repo, &mockRuleService{}, custService, &mockEventPublisher{})
+		publisher := &mockEventPublisher{}
+		service := NewService(repo, &mockRuleService{}, custService, publisher)
+		service.now = func() time.Time { return mockTime }
 
-		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+		ctx := logger.WithCorrelationID(context.Background(), "corr-manual-456")
+		err := service.ApproveApplication(ctx, "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
 			CreditLimitApproved: 10_000,
 			Reason:              "Looks good",
@@ -317,6 +385,19 @@ func TestService_ApproveApplication(t *testing.T) {
 
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
+		}
+
+		if len(publisher.events) != 1 {
+			t.Fatalf("Expected 1 event published, got %d", len(publisher.events))
+		}
+		if publisher.events[0].Metadata.CorrelationID != "corr-manual-456" {
+			t.Errorf("Expected event CorrelationID corr-manual-456, got %v", publisher.events[0].Metadata.CorrelationID)
+		}
+		if !publisher.events[0].Data.DecisionAt.Equal(mockTime) {
+			t.Errorf("Expected event DecisionAt %v, got %v", mockTime, publisher.events[0].Data.DecisionAt)
+		}
+		if !publisher.events[0].Metadata.Timestamp.Equal(mockTime) {
+			t.Errorf("Expected event Timestamp %v, got %v", mockTime, publisher.events[0].Metadata.Timestamp)
 		}
 	})
 

@@ -10,6 +10,7 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/google/uuid"
@@ -86,9 +87,12 @@ func (s *service) CreateCardApplication(
 		age--
 	}
 
-	mockScore := request.MockScore
-	if mockScore == 0 {
-		mockScore = 650
+	// NOTE: Mock score fallback and context override are temporary for testing rule scores
+	// and will be removed once KYC verification and credit bureau scoring are implemented.
+	const defaultScore = 650
+	score := defaultScore
+	if mockScore, ok := MockScoreFromContext(ctx); ok && mockScore > 0 {
+		score = mockScore
 	}
 
 	var status Status
@@ -106,14 +110,14 @@ func (s *service) CreateCardApplication(
 		decisionBy = system
 		decisionType = DecisionTypeAuto
 
-	case mockScore >= rule.AutoApproveScore:
+	case score >= rule.AutoApproveScore:
 		status = StatusApproved
 		approvedLimit = min(3*profile.MonthlyIncome, request.CreditLimitRequested)
 		decisionReason = "Automated rules passed"
 		decisionBy = system
 		decisionType = DecisionTypeAuto
 
-	case mockScore >= rule.ManualReviewScore:
+	case score >= rule.ManualReviewScore:
 		status = StatusUnderReview
 
 	default:
@@ -134,7 +138,7 @@ func (s *service) CreateCardApplication(
 		Status:               status,
 		RequestedCreditLimit: request.CreditLimitRequested,
 		MonthlyIncome:        profile.MonthlyIncome,
-		Score:                mockScore,
+		Score:                score,
 		ApprovedCreditLimit:  approvedLimit,
 		DecisionType:         decisionType,
 		DecisionBy:           decisionBy,
@@ -239,7 +243,7 @@ func (s *service) ApproveApplication(
 		req.CreditLimitApproved,
 		app.MonthlyIncome,
 		app.Score,
-		time.Now().UTC(),
+		s.now().UTC(),
 	)
 }
 
@@ -320,11 +324,16 @@ func (s *service) publishApprovedEvent(
 	score int,
 	decisionAt time.Time,
 ) error {
+	correlationID, ok := logger.CorrelationIDFromContext(ctx)
+	if !ok || correlationID == "" {
+		correlationID = uuid.NewString()
+	}
+
 	event := CardApplicationApprovedEvent{
 		Metadata: CardApplicationApprovedMetadata{
 			EventID:       uuid.NewString(),
-			CorrelationID: applicationID,
-			Timestamp:     time.Now().UTC(),
+			CorrelationID: correlationID,
+			Timestamp:     s.now().UTC(),
 			Version:       cardApplicationApprovedVersion,
 			SourceService: cardApplicationEventSource,
 		},
@@ -343,4 +352,22 @@ func (s *service) publishApprovedEvent(
 	}
 
 	return nil
+}
+
+// NOTE: mockScoreContextKey, WithMockScore, and MockScoreFromContext are temporary helpers
+// for rule testing and will be removed once KYC verification and credit bureau scoring are implemented.
+type mockScoreContextKey struct{}
+
+// WithMockScore returns a context carrying an override mock score for testing.
+func WithMockScore(ctx context.Context, score int) context.Context {
+	return context.WithValue(ctx, mockScoreContextKey{}, score)
+}
+
+// MockScoreFromContext retrieves an override mock score from the context if present.
+func MockScoreFromContext(ctx context.Context) (int, bool) {
+	if ctx == nil {
+		return 0, false
+	}
+	score, ok := ctx.Value(mockScoreContextKey{}).(int)
+	return score, ok
 }
