@@ -15,12 +15,19 @@ steps:
         agents: *default_agents
         command: "make test"
 
+      - label: ":aws: Validate CloudFormation"
+        key: "validate-cfn"
+        branches: "main feature/*"
+        agents: *default_agents
+        command: "make validate-cfn"
+
   - label: ":package: Build"
     key: "build"
     branches: "main feature/*"
     depends_on:
       - "lint"
       - "test"
+      - "validate-cfn"
     agents: *default_agents
     command: "make build"
     artifact_paths:

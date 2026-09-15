@@ -71,6 +71,27 @@ fincard-customer-credit-service/
 
 ---
 
+## Shared API Gateway integration
+
+The service stack consumes the environment-scoped resources owned by `fincard-infra`:
+
+- `fincard-vpc-id-${EnvironmentName}`
+- `fincard-subnet1-id-${EnvironmentName}` and `fincard-subnet2-id-${EnvironmentName}`
+- `fincard-ecs-cluster-arn-${EnvironmentName}`
+- `fincard-service-discovery-namespace-id-${EnvironmentName}`
+- `fincard-vpc-link-security-group-id-${EnvironmentName}`
+- `fincard-vpc-link-id-${EnvironmentName}`
+- `fincard-http-api-id-${EnvironmentName}`
+- `fincard-cognito-authorizer-id-${EnvironmentName}`
+
+Deploy the FINCARD-71 VPC stack and API Gateway stack before deploying this service. The service creates one SRV-based Cloud Map service, registers its ECS tasks on port `8080`, and permits inbound traffic only from the shared VPC Link security group.
+
+The shared HTTP API exposes authenticated `ANY` routes for `/v1/customers`, `/v1/customers/{proxy+}`, `/v1/card-applications`, and `/v1/card-applications/{proxy+}`. Before forwarding requests, API Gateway overwrites `X-Request-Source`, `X-User-Id`, `X-User-Roles`, and `X-User-Email`; caller-supplied identity values are not appended or trusted.
+
+The identity provider must emit a colon-free `groups` JWT claim containing the same role values as Cognito groups. HTTP API parameter mappings cannot directly address the colon-bearing `cognito:groups` claim. The shared middleware accepts either comma-separated roles or a JSON string array. Missing roles result in `403` on role-protected endpoints, while email remains optional.
+
+---
+
 ## Run Locally
 
 ### Prerequisites

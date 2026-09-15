@@ -10,6 +10,7 @@ Parameters:
   EnvironmentName:
     Type: String
     Default: dev
+    AllowedValues: [dev, prod]
     Description: Environment name
 
   ImageUrl:
@@ -21,21 +22,6 @@ Parameters:
     Type: String
     Default: config/dev/settings.cfg
     Description: Configuration file path inside the container
-
-  VpcName:
-    Type: String
-    Default: fincard-vpc-id-dev
-    Description: Exported name of the VPC ID
-
-  PublicSubnet1:
-    Type: String
-    Default: fincard-subnet1-id-dev
-    Description: Exported name of Public Subnet 1 ID
-
-  PublicSubnet2:
-    Type: String
-    Default: fincard-subnet2-id-dev
-    Description: Exported name of Public Subnet 2 ID
 
 Resources:
   # 1. Log Group
@@ -127,25 +113,52 @@ Resources:
         - Key: Environment
           Value: !Ref EnvironmentName
 
-  # 4. Security Group (Allows incoming traffic to port 8080)
+  # 4. Security Group for the customer-credit ECS tasks
   ECSServiceSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: !Sub Allow port 8080 access to ${AppName} in ${EnvironmentName}
       VpcId:
-        Fn::ImportValue: !Ref VpcName
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 8080
-          ToPort: 8080
-          CidrIp: 0.0.0.0/0
+        Fn::ImportValue: !Sub fincard-vpc-id-${EnvironmentName}
       Tags:
         - Key: AppName
           Value: !Ref AppName
         - Key: Environment
           Value: !Ref EnvironmentName
 
-  # 5. Task Definition
+  VpcLinkToCustomerCreditIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !GetAtt ECSServiceSecurityGroup.GroupId
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      SourceSecurityGroupId:
+        Fn::ImportValue: !Sub fincard-vpc-link-security-group-id-${EnvironmentName}
+      Description: Allow the shared API Gateway VPC Link to reach customer-credit
+
+  # 5. Service-specific Cloud Map registration target
+  CustomerCreditDiscoveryService:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: !Sub ${AppName}-${EnvironmentName}
+      Description: !Sub Service discovery for ${AppName} in ${EnvironmentName}
+      NamespaceId:
+        Fn::ImportValue: !Sub fincard-service-discovery-namespace-id-${EnvironmentName}
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords:
+          - Type: SRV
+            TTL: 60
+      HealthCheckCustomConfig:
+        FailureThreshold: 1
+      Tags:
+        - Key: AppName
+          Value: !Ref AppName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # 6. Task Definition
   ECSTaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Properties:
@@ -181,12 +194,13 @@ Resources:
         - Key: Environment
           Value: !Ref EnvironmentName
 
-  # 6. ECS Service
+  # 7. ECS Service
   ECSService:
     Type: AWS::ECS::Service
     Properties:
       ServiceName: !Sub ${AppName}-${EnvironmentName}
-      Cluster: !Sub fincard-${EnvironmentName}
+      Cluster:
+        Fn::ImportValue: !Sub fincard-ecs-cluster-arn-${EnvironmentName}
       TaskDefinition: !Ref ECSTaskDefinition
       DesiredCount: 1
       CapacityProviderStrategy:
@@ -198,15 +212,19 @@ Resources:
           SecurityGroups:
             - !Ref ECSServiceSecurityGroup
           Subnets:
-            - Fn::ImportValue: !Ref PublicSubnet1
-            - Fn::ImportValue: !Ref PublicSubnet2
+            - Fn::ImportValue: !Sub fincard-subnet1-id-${EnvironmentName}
+            - Fn::ImportValue: !Sub fincard-subnet2-id-${EnvironmentName}
+      ServiceRegistries:
+        - RegistryArn: !GetAtt CustomerCreditDiscoveryService.Arn
+          ContainerName: !Sub ${AppName}-api
+          ContainerPort: 8080
       Tags:
         - Key: AppName
           Value: !Ref AppName
         - Key: Environment
           Value: !Ref EnvironmentName
 
-  # 7. ECS Auto Scaling Target
+  # 8. ECS Auto Scaling Target
   ECSAutoScalingTarget:
     Type: AWS::ApplicationAutoScaling::ScalableTarget
     DependsOn: ECSService
@@ -227,3 +245,69 @@ Resources:
           ScalableTargetAction:
             MinCapacity: 1
             MaxCapacity: 1
+
+  # 9. Private HTTP API integration through the shared VPC Link
+  CustomerCreditApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId:
+        Fn::ImportValue: !Sub fincard-http-api-id-${EnvironmentName}
+      Description: !Sub Private integration for ${AppName} in ${EnvironmentName}
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: ANY
+      IntegrationUri: !GetAtt CustomerCreditDiscoveryService.Arn
+      ConnectionType: VPC_LINK
+      ConnectionId:
+        Fn::ImportValue: !Sub fincard-vpc-link-id-${EnvironmentName}
+      PayloadFormatVersion: "1.0"
+      RequestParameters:
+        "overwrite:header.X-Request-Source": fincard-api-gateway
+        "overwrite:header.X-User-Id": "$context.authorizer.jwt.claims.sub"
+        "overwrite:header.X-User-Roles": "$context.authorizer.jwt.claims.groups"
+        "overwrite:header.X-User-Email": "$context.authorizer.jwt.claims.email"
+        "overwrite:path": "$request.path"
+
+  # 10. Protected customer-credit routes on the shared HTTP API
+  CustomersBaseRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId:
+        Fn::ImportValue: !Sub fincard-http-api-id-${EnvironmentName}
+      RouteKey: "ANY /v1/customers"
+      Target: !Sub integrations/${CustomerCreditApiIntegration}
+      AuthorizationType: JWT
+      AuthorizerId:
+        Fn::ImportValue: !Sub fincard-cognito-authorizer-id-${EnvironmentName}
+
+  CustomersProxyRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId:
+        Fn::ImportValue: !Sub fincard-http-api-id-${EnvironmentName}
+      RouteKey: "ANY /v1/customers/{proxy+}"
+      Target: !Sub integrations/${CustomerCreditApiIntegration}
+      AuthorizationType: JWT
+      AuthorizerId:
+        Fn::ImportValue: !Sub fincard-cognito-authorizer-id-${EnvironmentName}
+
+  CardApplicationsBaseRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId:
+        Fn::ImportValue: !Sub fincard-http-api-id-${EnvironmentName}
+      RouteKey: "ANY /v1/card-applications"
+      Target: !Sub integrations/${CustomerCreditApiIntegration}
+      AuthorizationType: JWT
+      AuthorizerId:
+        Fn::ImportValue: !Sub fincard-cognito-authorizer-id-${EnvironmentName}
+
+  CardApplicationsProxyRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId:
+        Fn::ImportValue: !Sub fincard-http-api-id-${EnvironmentName}
+      RouteKey: "ANY /v1/card-applications/{proxy+}"
+      Target: !Sub integrations/${CustomerCreditApiIntegration}
+      AuthorizationType: JWT
+      AuthorizerId:
+        Fn::ImportValue: !Sub fincard-cognito-authorizer-id-${EnvironmentName}
