@@ -13,6 +13,7 @@ type EnvConfig struct {
 	DynamoDBEndpoint        string // Service-specific override; falls back to AwsEndpoint
 	DynamoDBTable           string
 	DynamoDBSharedDataTable string
+	DynamoDBOutboxTable     string
 }
 
 // Validate checks that all required environment configuration values are set.
@@ -22,6 +23,9 @@ func (c EnvConfig) Validate() error {
 	}
 	if c.DynamoDBSharedDataTable == "" {
 		return fmt.Errorf("DYNAMODB_SHARED_DATA_TABLE is required")
+	}
+	if c.DynamoDBOutboxTable == "" {
+		return fmt.Errorf("DYNAMODB_OUTBOX_TABLE is required")
 	}
 	return nil
 }
@@ -48,6 +52,7 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 	dynamoEndpoint := getEnv("DYNAMODB_ENDPOINT", awsEndpoint)
 	dynamoTable := getEnv("DYNAMODB_TABLE", cfg["DYNAMODB_TABLE"])
 	dynamoSharedDataTable := getEnv("DYNAMODB_SHARED_DATA_TABLE", cfg["DYNAMODB_SHARED_DATA_TABLE"])
+	dynamoOutboxTable := getEnv("DYNAMODB_OUTBOX_TABLE", cfg["DYNAMODB_OUTBOX_TABLE"])
 
 	return EnvConfig{
 		Env:                     env,
@@ -56,6 +61,7 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 		DynamoDBEndpoint:        dynamoEndpoint,
 		DynamoDBTable:           dynamoTable,
 		DynamoDBSharedDataTable: dynamoSharedDataTable,
+		DynamoDBOutboxTable:     dynamoOutboxTable,
 	}
 }
 

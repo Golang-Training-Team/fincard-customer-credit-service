@@ -1,12 +1,10 @@
 package cardapplication
 
 import (
-	"context"
 	"time"
 )
 
 const (
-	cardApplicationEventBusName       = "default"
 	cardApplicationEventSource        = "fincard-customer-credit-service"
 	cardApplicationApprovedDetailType = "CardApplicationApproved"
 	cardApplicationApprovedVersion    = "1.0"
@@ -41,9 +39,4 @@ type CardApplicationApprovedData struct {
 	MonthlyIncome       int64
 	Score               int
 	DecisionAt          time.Time
-}
-
-// EventPublisher publishes card application domain events.
-type EventPublisher interface {
-	PublishCardApplicationApproved(ctx context.Context, event CardApplicationApprovedEvent) error
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
@@ -16,7 +17,7 @@ import (
 
 // Repository stores and retrieves card applications.
 type Repository interface {
-	CreateCardApplication(ctx context.Context, application *CardApplication) error
+	CreateCardApplication(ctx context.Context, application *CardApplication, outboxEvent *outbox.Event) error
 
 	GetCardApplicationByID(
 		ctx context.Context,
@@ -45,6 +46,7 @@ type Repository interface {
 		approvedCreditLimit int64,
 		decisionBy string,
 		decisionReason string,
+		outboxEvent *outbox.Event,
 	) error
 
 	RejectCardApplication(
@@ -64,6 +66,7 @@ type DynamoDBClient interface {
 	GetItem(ctx context.Context, params *dynamodb.GetItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
 	Query(ctx context.Context, params *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
 	UpdateItem(ctx context.Context, params *dynamodb.UpdateItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error)
+	TransactWriteItems(ctx context.Context, params *dynamodb.TransactWriteItemsInput, optFns ...func(*dynamodb.Options)) (*dynamodb.TransactWriteItemsOutput, error)
 }
 
 const (
@@ -73,23 +76,30 @@ const (
 
 // Repository stores card applications in a DynamoDB single table.
 type repository struct {
-	client    DynamoDBClient
-	tableName string
+	client          DynamoDBClient
+	tableName       string
+	outboxTableName string
 }
 
 // NewRepository creates a DynamoDB-backed card application repository.
 func NewRepository(
 	client DynamoDBClient,
 	tableName string,
+	outboxTableName string,
 ) Repository {
 	return &repository{
-		client:    client,
-		tableName: tableName,
+		client:          client,
+		tableName:       tableName,
+		outboxTableName: outboxTableName,
 	}
 }
 
 // CreateCardApplication inserts a new card application without overwriting an existing item.
-func (r *repository) CreateCardApplication(ctx context.Context, application *CardApplication) error {
+func (r *repository) CreateCardApplication(
+	ctx context.Context,
+	application *CardApplication,
+	outboxEvent *outbox.Event,
+) error {
 	item, err := attributevalue.MarshalMap(CardApplicationToCardItem(*application))
 	if err != nil {
 		return fmt.Errorf("create application %q: marshal item: %w", application.ID, err)
@@ -102,23 +112,38 @@ func (r *repository) CreateCardApplication(ctx context.Context, application *Car
 		return fmt.Errorf("create application %q: build expression: %w", application.ID, err)
 	}
 
-	_, err = r.client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName:                 aws.String(r.tableName),
-		Item:                      item,
-		ConditionExpression:       expr.Condition(),
-		ExpressionAttributeNames:  expr.Names(),
-		ExpressionAttributeValues: expr.Values(),
+	putApplication := dynamodbtypes.TransactWriteItem{
+		Put: &dynamodbtypes.Put{
+			TableName:                 aws.String(r.tableName),
+			Item:                      item,
+			ConditionExpression:       expr.Condition(),
+			ExpressionAttributeNames:  expr.Names(),
+			ExpressionAttributeValues: expr.Values(),
+		},
+	}
+
+	items := []dynamodbtypes.TransactWriteItem{putApplication}
+
+	if outboxEvent != nil {
+		outboxPut, err := outboxEvent.ToTransactWriteItem(r.outboxTableName)
+		if err != nil {
+			return fmt.Errorf("create application %q: %w", application.ID, err)
+		}
+		items = append(items, outboxPut)
+	}
+
+	_, err = r.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: items,
 	})
 	if err == nil {
 		return nil
 	}
 
-	var conditionalCheckFailed *dynamodbtypes.ConditionalCheckFailedException
-	if errors.As(err, &conditionalCheckFailed) {
+	if isTransactionConditionalCheckFailed(err) {
 		return apperrors.Conflict("Card application already exists")
 	}
 
-	return fmt.Errorf("create application %q: put item: %w", application.ID, err)
+	return fmt.Errorf("create application %q: transact write: %w", application.ID, err)
 }
 
 // GetCardApplicationByID retrieves a card application by customer ID and application ID.
@@ -275,47 +300,52 @@ func (r *repository) ApproveCardApplication(
 	approvedCreditLimit int64,
 	decisionBy string,
 	decisionReason string,
+	outboxEvent *outbox.Event,
 ) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-
-	cond := expression.AttributeExists(expression.Name("PK")).
-		And(expression.Name("Status").Equal(expression.Value(string(StatusUnderReview))))
-
-	update := expression.Set(expression.Name("Status"), expression.Value(string(StatusApproved))).
-		Set(expression.Name("GSI1PK"), expression.Value(BuildStatusGSIPartitionKey(StatusApproved))).
-		Set(expression.Name("ApprovedCreditLimit"), expression.Value(approvedCreditLimit)).
-		Set(expression.Name("DecisionType"), expression.Value(string(DecisionTypeManual))).
-		Set(expression.Name("DecisionBy"), expression.Value(decisionBy)).
-		Set(expression.Name("DecisionReason"), expression.Value(decisionReason)).
-		Set(expression.Name("DecisionAt"), expression.Value(now)).
-		Set(expression.Name("UpdatedAt"), expression.Value(now))
+	cond, update := buildApproveUpdateExpression(approvedCreditLimit, decisionBy, decisionReason, now)
 
 	expr, err := expression.NewBuilder().WithCondition(cond).WithUpdate(update).Build()
 	if err != nil {
 		return fmt.Errorf("approve application %q: build expression: %w", applicationID, err)
 	}
 
-	_, err = r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(r.tableName),
-		Key: map[string]dynamodbtypes.AttributeValue{
-			"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(customerID)},
-			"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(applicationID)},
+	updateApp := dynamodbtypes.TransactWriteItem{
+		Update: &dynamodbtypes.Update{
+			TableName: aws.String(r.tableName),
+			Key: map[string]dynamodbtypes.AttributeValue{
+				"PK": &dynamodbtypes.AttributeValueMemberS{Value: BuildCustomerPartitionKey(customerID)},
+				"SK": &dynamodbtypes.AttributeValueMemberS{Value: BuildApplicationSortKey(applicationID)},
+			},
+			ConditionExpression:       expr.Condition(),
+			UpdateExpression:          expr.Update(),
+			ExpressionAttributeNames:  expr.Names(),
+			ExpressionAttributeValues: expr.Values(),
 		},
-		ConditionExpression:       expr.Condition(),
-		UpdateExpression:          expr.Update(),
-		ExpressionAttributeNames:  expr.Names(),
-		ExpressionAttributeValues: expr.Values(),
+	}
+
+	items := []dynamodbtypes.TransactWriteItem{updateApp}
+
+	if outboxEvent != nil {
+		outboxPut, err := outboxEvent.ToTransactWriteItem(r.outboxTableName)
+		if err != nil {
+			return fmt.Errorf("approve application %q: %w", applicationID, err)
+		}
+		items = append(items, outboxPut)
+	}
+
+	_, err = r.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: items,
 	})
 	if err == nil {
 		return nil
 	}
 
-	var conditionalCheckFailed *dynamodbtypes.ConditionalCheckFailedException
-	if errors.As(err, &conditionalCheckFailed) {
+	if isTransactionConditionalCheckFailed(err) {
 		return apperrors.Conflict("Card application is not in UNDER REVIEW status or does not exist")
 	}
 
-	return fmt.Errorf("approve application %q: update item: %w", applicationID, err)
+	return fmt.Errorf("approve application %q: transact write: %w", applicationID, err)
 }
 
 // RejectCardApplication transitions an UNDER_REVIEW application to REJECTED.
@@ -329,16 +359,7 @@ func (r *repository) RejectCardApplication(
 ) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
-	cond := expression.AttributeExists(expression.Name("PK")).
-		And(expression.Name("Status").Equal(expression.Value(string(StatusUnderReview))))
-
-	update := expression.Set(expression.Name("Status"), expression.Value(string(StatusRejected))).
-		Set(expression.Name("GSI1PK"), expression.Value(BuildStatusGSIPartitionKey(StatusRejected))).
-		Set(expression.Name("DecisionType"), expression.Value(string(DecisionTypeManual))).
-		Set(expression.Name("DecisionBy"), expression.Value(decisionBy)).
-		Set(expression.Name("DecisionReason"), expression.Value(decisionReason)).
-		Set(expression.Name("DecisionAt"), expression.Value(now)).
-		Set(expression.Name("UpdatedAt"), expression.Value(now))
+	cond, update := buildRejectUpdateExpression(decisionBy, decisionReason, now)
 
 	expr, err := expression.NewBuilder().WithCondition(cond).WithUpdate(update).Build()
 	if err != nil {
@@ -366,4 +387,58 @@ func (r *repository) RejectCardApplication(
 	}
 
 	return fmt.Errorf("reject application %q: update item: %w", applicationID, err)
+}
+
+// Helper functions
+
+func buildApproveUpdateExpression(
+	approvedCreditLimit int64,
+	decisionBy string,
+	decisionReason string,
+	now string,
+) (expression.ConditionBuilder, expression.UpdateBuilder) {
+	cond := expression.AttributeExists(expression.Name("PK")).
+		And(expression.Name("Status").Equal(expression.Value(string(StatusUnderReview))))
+
+	update := expression.Set(expression.Name("Status"), expression.Value(string(StatusApproved))).
+		Set(expression.Name("GSI1PK"), expression.Value(BuildStatusGSIPartitionKey(StatusApproved))).
+		Set(expression.Name("ApprovedCreditLimit"), expression.Value(approvedCreditLimit)).
+		Set(expression.Name("DecisionType"), expression.Value(string(DecisionTypeManual))).
+		Set(expression.Name("DecisionBy"), expression.Value(decisionBy)).
+		Set(expression.Name("DecisionReason"), expression.Value(decisionReason)).
+		Set(expression.Name("DecisionAt"), expression.Value(now)).
+		Set(expression.Name("UpdatedAt"), expression.Value(now))
+
+	return cond, update
+}
+
+func buildRejectUpdateExpression(
+	decisionBy string,
+	decisionReason string,
+	now string,
+) (expression.ConditionBuilder, expression.UpdateBuilder) {
+	cond := expression.AttributeExists(expression.Name("PK")).
+		And(expression.Name("Status").Equal(expression.Value(string(StatusUnderReview))))
+
+	update := expression.Set(expression.Name("Status"), expression.Value(string(StatusRejected))).
+		Set(expression.Name("GSI1PK"), expression.Value(BuildStatusGSIPartitionKey(StatusRejected))).
+		Set(expression.Name("DecisionType"), expression.Value(string(DecisionTypeManual))).
+		Set(expression.Name("DecisionBy"), expression.Value(decisionBy)).
+		Set(expression.Name("DecisionReason"), expression.Value(decisionReason)).
+		Set(expression.Name("DecisionAt"), expression.Value(now)).
+		Set(expression.Name("UpdatedAt"), expression.Value(now))
+
+	return cond, update
+}
+
+func isTransactionConditionalCheckFailed(err error) bool {
+	var transactionCanceled *dynamodbtypes.TransactionCanceledException
+	if errors.As(err, &transactionCanceled) {
+		for _, reason := range transactionCanceled.CancellationReasons {
+			if reason.Code != nil && *reason.Code == "ConditionalCheckFailed" {
+				return true
+			}
+		}
+	}
+	return false
 }

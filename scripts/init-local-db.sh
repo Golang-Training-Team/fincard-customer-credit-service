@@ -48,3 +48,23 @@ else
         --region "$AWS_REGION" >/dev/null
     echo "Table '$DYNAMODB_SHARED_DATA_TABLE' created successfully."
 fi
+
+echo "=== Initializing Outbox DynamoDB table in LocalStack ==="
+if aws dynamodb describe-table --table-name "$DYNAMODB_OUTBOX_TABLE" --endpoint-url "$AWS_ENDPOINT" --region "$AWS_REGION" >/dev/null 2>&1; then
+    echo "Table '$DYNAMODB_OUTBOX_TABLE' already exists. Skipping creation."
+else
+    echo "Creating table '$DYNAMODB_OUTBOX_TABLE' on LocalStack ($AWS_ENDPOINT)..."
+    aws dynamodb create-table \
+        --table-name "$DYNAMODB_OUTBOX_TABLE" \
+        --attribute-definitions \
+            AttributeName=PK,AttributeType=S \
+            AttributeName=SK,AttributeType=S \
+        --key-schema \
+            AttributeName=PK,KeyType=HASH \
+            AttributeName=SK,KeyType=RANGE \
+        --billing-mode PAY_PER_REQUEST \
+        --stream-specification StreamEnabled=true,StreamViewType=NEW_IMAGE \
+        --endpoint-url "$AWS_ENDPOINT" \
+        --region "$AWS_REGION" >/dev/null
+    echo "Table '$DYNAMODB_OUTBOX_TABLE' created successfully."
+fi

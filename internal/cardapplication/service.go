@@ -9,6 +9,7 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
@@ -34,7 +35,6 @@ type service struct {
 	repository      Repository
 	ruleService     cardrule.Service
 	customerService customer.ProfileService
-	eventPublisher  EventPublisher
 	now             func() time.Time
 }
 
@@ -45,13 +45,11 @@ func NewService(
 	repository Repository,
 	ruleService cardrule.Service,
 	customerService customer.ProfileService,
-	eventPublisher EventPublisher,
 ) *service {
 	return &service{
 		repository:      repository,
 		ruleService:     ruleService,
 		customerService: customerService,
-		eventPublisher:  eventPublisher,
 		now:             time.Now,
 	}
 }
@@ -148,12 +146,9 @@ func (s *service) CreateCardApplication(
 		UpdatedAt:            now,
 	}
 
-	if err := s.repository.CreateCardApplication(ctx, &application); err != nil {
-		return CardApplication{}, err
-	}
-
+	var outboxEvent *outbox.Event
 	if application.Status == StatusApproved && application.DecisionType == DecisionTypeAuto {
-		if err := s.publishApprovedEvent(
+		event, err := s.buildApprovedOutboxEvent(
 			ctx,
 			application.CustomerID,
 			application.ID,
@@ -161,9 +156,15 @@ func (s *service) CreateCardApplication(
 			application.MonthlyIncome,
 			application.Score,
 			*application.DecisionAt,
-		); err != nil {
+		)
+		if err != nil {
 			return CardApplication{}, err
 		}
+		outboxEvent = event
+	}
+
+	if err := s.repository.CreateCardApplication(ctx, &application, outboxEvent); err != nil {
+		return CardApplication{}, err
 	}
 
 	return application, nil
@@ -224,19 +225,7 @@ func (s *service) ApproveApplication(
 		return apperrors.BadRequest("Approved credit limit cannot exceed maximum allowed")
 	}
 
-	err = s.repository.ApproveCardApplication(
-		ctx,
-		req.CustomerID,
-		id,
-		req.CreditLimitApproved,
-		decisionBy,
-		req.Reason,
-	)
-	if err != nil {
-		return err
-	}
-
-	return s.publishApprovedEvent(
+	event, err := s.buildApprovedOutboxEvent(
 		ctx,
 		req.CustomerID,
 		id,
@@ -244,6 +233,19 @@ func (s *service) ApproveApplication(
 		app.MonthlyIncome,
 		app.Score,
 		s.now().UTC(),
+	)
+	if err != nil {
+		return err
+	}
+
+	return s.repository.ApproveCardApplication(
+		ctx,
+		req.CustomerID,
+		id,
+		req.CreditLimitApproved,
+		decisionBy,
+		req.Reason,
+		event,
 	)
 }
 
@@ -317,13 +319,13 @@ func DecodeCursor(cursorStr string) (map[string]dynamodbtypes.AttributeValue, er
 	return cursor, nil
 }
 
-func (s *service) publishApprovedEvent(
+func (s *service) buildApprovedOutboxEvent(
 	ctx context.Context,
 	customerID, applicationID string,
 	approvedCreditLimit, monthlyIncome int64,
 	score int,
 	decisionAt time.Time,
-) error {
+) (*outbox.Event, error) {
 	correlationID, ok := logger.CorrelationIDFromContext(ctx)
 	if !ok || correlationID == "" {
 		correlationID = uuid.NewString()
@@ -347,11 +349,12 @@ func (s *service) publishApprovedEvent(
 		},
 	}
 
-	if err := s.eventPublisher.PublishCardApplicationApproved(ctx, event); err != nil {
-		return fmt.Errorf("publish card application approved event %q: %w", event.Metadata.EventID, err)
+	outboxEvt, err := outbox.NewEvent(cardApplicationEventSource, cardApplicationApprovedDetailType, event)
+	if err != nil {
+		return nil, fmt.Errorf("create outbox event for card application approved: %w", err)
 	}
 
-	return nil
+	return &outboxEvt, nil
 }
 
 // NOTE: mockScoreContextKey, WithMockScore, and MockScoreFromContext are temporary helpers

@@ -5,7 +5,7 @@ services:
     ports:
       - "4566:4566"
     environment:
-      - SERVICES=dynamodb,events,s3,sqs
+      - SERVICES=dynamodb,events,s3,sqs,pipes,sts
       - DEFAULT_REGION=ap-southeast-1
       - AWS_DEFAULT_REGION=ap-southeast-1
       - DOCKER_HOST=unix:///var/run/docker.sock

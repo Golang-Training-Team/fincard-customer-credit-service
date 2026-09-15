@@ -1,0 +1,72 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Outbox Pipe Infrastructure for Fincard Customer Credit Service
+
+Parameters:
+  AppName:
+    Type: String
+    Default: fincard-customer-credit-service
+    Description: Base name of the application
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Deployment environment
+
+Resources:
+  # Outbox Pipe Role
+  OutboxPipeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${AppName}-outbox-pipe-role-${EnvironmentName}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: pipes.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: OutboxPipePolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:DescribeStream
+                  - dynamodb:GetRecords
+                  - dynamodb:GetShardIterator
+                  - dynamodb:ListStreams
+                Resource:
+                  - Fn::ImportValue: !Sub "${AppName}-outbox-table-stream-arn-${EnvironmentName}"
+              - Effect: Allow
+                Action:
+                  - events:PutEvents
+                Resource: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
+
+  # EventBridge Pipe for Outbox Pattern
+  OutboxPipe:
+    Type: AWS::Pipes::Pipe
+    Properties:
+      Name: !Sub ${AppName}-outbox-pipe-${EnvironmentName}
+      Description: Pipes events from DynamoDB Outbox table to EventBridge
+      RoleArn: !GetAtt OutboxPipeRole.Arn
+      Source:
+        Fn::ImportValue: !Sub "${AppName}-outbox-table-stream-arn-${EnvironmentName}"
+      SourceParameters:
+        DynamoDBStreamParameters:
+          StartingPosition: LATEST
+          BatchSize: 10
+          MaximumRetryAttempts: 3
+        FilterCriteria:
+          Filters:
+            - Pattern: '{"eventName":["INSERT"]}'
+      Target: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
+      TargetParameters:
+        InputTemplate: <$.dynamodb.NewImage.Payload.S>
+        EventBridgeEventBusParameters:
+          DetailType: "$.dynamodb.NewImage.DetailType.S"
+          Source: "$.dynamodb.NewImage.Source.S"

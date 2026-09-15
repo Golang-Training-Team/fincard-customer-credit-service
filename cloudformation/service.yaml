@@ -112,6 +112,7 @@ Resources:
                     - "${SharedTableArn}/index/*"
                     - SharedTableArn:
                         Fn::ImportValue: !Sub "fincard-shared-data-dynamodb-table-arn-${EnvironmentName}"
+                  - Fn::ImportValue: !Sub "${AppName}-outbox-table-arn-${EnvironmentName}"
 
         - PolicyName: EventBridgePublish
           PolicyDocument:
@@ -126,6 +127,9 @@ Resources:
           Value: !Ref AppName
         - Key: Environment
           Value: !Ref EnvironmentName
+
+
+
 
   # 4. Security Group (Allows incoming traffic to port 8080)
   ECSServiceSecurityGroup:

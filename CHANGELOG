@@ -2,14 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.19.0] - 2026-09-13
+## [0.19.0] - 2026-09-15
 
 ### Added
 
-- Added `CardApplicationApproved` EventBridge event publisher triggered upon auto-approval of card applications.
-- Refactored EventBridge client initialization to export `CheckPutEventsOutput` utility for handling SDK partial failures across publishers.
-- Extracted local SQS initialization into a dedicated `scripts/init-local-sqs.sh` script, run sequentially via Docker Compose.
-- Added Makefile targets `local-sqs-init`, `local-eventbridge-init`, `local-init`, and updated `local-reset` to orchestrate full LocalStack resource provisioning.
+- Implemented the Transactional Outbox Pattern for reliable event publishing, ensuring database writes and event creation are atomic via DynamoDB `TransactWriteItems`.
+- Implemented an asynchronous, serverless architecture using DynamoDB Streams and AWS EventBridge Pipes to publish events.
+- Added CloudFormation template `pipe.yaml` to deploy `AWS::Pipes::Pipe` and `OutboxPipeRole` for routing events from the outbox stream to the EventBridge bus.
+- Added Outbox event structures and updated the `cardapplication` domain to use the outbox pattern instead of direct publisher dependencies.
+- Added LocalStack provisioning scripts (`init-local-eventbridge.sh`, `docker-compose.yml`) and `Makefile` targets to support local testing of DynamoDB Streams and Pipes.
 
 ## [0.18.0] - 2026-09-13
 
