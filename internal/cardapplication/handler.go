@@ -3,8 +3,10 @@ package cardapplication
 import (
 	"encoding/json"
 	stderrors "errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
@@ -12,6 +14,14 @@ import (
 	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
+)
+
+const (
+	// MockScoreHeader is an optional HTTP header to test score rules during development.
+	// NOTE: This header and its evaluation will be removed once KYC and credit bureau scoring are implemented.
+	MockScoreHeader = "X-Mock-Credit-Score" //nolint:gosec
+	minMockScore    = 300
+	maxMockScore    = 850
 )
 
 // Handler serves card application HTTP requests.
@@ -47,10 +57,23 @@ func (h *Handler) CreateCardApplication(c *gin.Context) {
 		return
 	}
 
-	application, err := h.service.CreateCardApplication(c.Request.Context(), customerID, CardApplicationRequest{
-		CreditLimitRequested: request.CreditLimitRequested,
-		MockScore:            request.MockScore,
-	})
+	ctx := c.Request.Context()
+	// NOTE: Mock score extraction via header is temporary for testing rule scores and will be removed
+	// once KYC verification and credit bureau scoring are implemented.
+	if headerVal := c.GetHeader(MockScoreHeader); headerVal != "" {
+		parsed, err := strconv.Atoi(headerVal)
+		if err != nil || parsed < minMockScore || parsed > maxMockScore {
+			apiErr := apperrors.BadRequest(fmt.Sprintf(
+				"Invalid %s header: score must be an integer between %d and %d",
+				MockScoreHeader, minMockScore, maxMockScore,
+			))
+			c.JSON(apiErr.StatusCode(), apiErr)
+			return
+		}
+		ctx = WithMockScore(ctx, parsed)
+	}
+
+	application, err := h.service.CreateCardApplication(ctx, customerID, request)
 	if err != nil {
 		var apiErr *apperrors.ErrorResponse
 		if stderrors.As(err, &apiErr) {

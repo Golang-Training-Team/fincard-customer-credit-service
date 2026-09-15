@@ -68,6 +68,39 @@ Resources:
         - Key: Project
           Value: FinCard
 
+  OutboxTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "fincard-outbox-${EnvironmentName}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: AppName
+          Value: !Ref AppName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: Project
+          Value: FinCard
+
 Outputs:
   DynamoDBTableName:
     Description: Name of the customer applications DynamoDB table
@@ -80,3 +113,21 @@ Outputs:
     Value: !GetAtt ApplicationsTable.Arn
     Export:
       Name: !Sub "${AppName}-dynamodb-table-arn-${EnvironmentName}"
+
+  OutboxTableName:
+    Description: Name of the outbox DynamoDB table
+    Value: !Ref OutboxTable
+    Export:
+      Name: !Sub "${AppName}-outbox-table-name-${EnvironmentName}"
+
+  OutboxTableArn:
+    Description: ARN of the outbox DynamoDB table
+    Value: !GetAtt OutboxTable.Arn
+    Export:
+      Name: !Sub "${AppName}-outbox-table-arn-${EnvironmentName}"
+
+  OutboxTableStreamArn:
+    Description: Stream ARN of the outbox DynamoDB table
+    Value: !GetAtt OutboxTable.StreamArn
+    Export:
+      Name: !Sub "${AppName}-outbox-table-stream-arn-${EnvironmentName}"

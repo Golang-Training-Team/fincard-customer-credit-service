@@ -9,7 +9,9 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/google/uuid"
@@ -39,7 +41,11 @@ type service struct {
 // NewService creates a card application service.
 //
 //nolint:revive
-func NewService(repository Repository, ruleService cardrule.Service, customerService customer.ProfileService) *service {
+func NewService(
+	repository Repository,
+	ruleService cardrule.Service,
+	customerService customer.ProfileService,
+) *service {
 	return &service{
 		repository:      repository,
 		ruleService:     ruleService,
@@ -79,9 +85,12 @@ func (s *service) CreateCardApplication(
 		age--
 	}
 
-	mockScore := request.MockScore
-	if mockScore == 0 {
-		mockScore = 650
+	// NOTE: Mock score fallback and context override are temporary for testing rule scores
+	// and will be removed once KYC verification and credit bureau scoring are implemented.
+	const defaultScore = 650
+	score := defaultScore
+	if mockScore, ok := MockScoreFromContext(ctx); ok && mockScore > 0 {
+		score = mockScore
 	}
 
 	var status Status
@@ -99,14 +108,14 @@ func (s *service) CreateCardApplication(
 		decisionBy = system
 		decisionType = DecisionTypeAuto
 
-	case mockScore >= rule.AutoApproveScore:
+	case score >= rule.AutoApproveScore:
 		status = StatusApproved
 		approvedLimit = min(3*profile.MonthlyIncome, request.CreditLimitRequested)
 		decisionReason = "Automated rules passed"
 		decisionBy = system
 		decisionType = DecisionTypeAuto
 
-	case mockScore >= rule.ManualReviewScore:
+	case score >= rule.ManualReviewScore:
 		status = StatusUnderReview
 
 	default:
@@ -127,7 +136,7 @@ func (s *service) CreateCardApplication(
 		Status:               status,
 		RequestedCreditLimit: request.CreditLimitRequested,
 		MonthlyIncome:        profile.MonthlyIncome,
-		Score:                mockScore,
+		Score:                score,
 		ApprovedCreditLimit:  approvedLimit,
 		DecisionType:         decisionType,
 		DecisionBy:           decisionBy,
@@ -137,7 +146,24 @@ func (s *service) CreateCardApplication(
 		UpdatedAt:            now,
 	}
 
-	if err := s.repository.CreateCardApplication(ctx, &application); err != nil {
+	var outboxEvent *outbox.Event
+	if application.Status == StatusApproved && application.DecisionType == DecisionTypeAuto {
+		event, err := s.buildApprovedOutboxEvent(
+			ctx,
+			application.CustomerID,
+			application.ID,
+			application.ApprovedCreditLimit,
+			application.MonthlyIncome,
+			application.Score,
+			*application.DecisionAt,
+		)
+		if err != nil {
+			return CardApplication{}, err
+		}
+		outboxEvent = event
+	}
+
+	if err := s.repository.CreateCardApplication(ctx, &application, outboxEvent); err != nil {
 		return CardApplication{}, err
 	}
 
@@ -199,6 +225,19 @@ func (s *service) ApproveApplication(
 		return apperrors.BadRequest("Approved credit limit cannot exceed maximum allowed")
 	}
 
+	event, err := s.buildApprovedOutboxEvent(
+		ctx,
+		req.CustomerID,
+		id,
+		req.CreditLimitApproved,
+		app.MonthlyIncome,
+		app.Score,
+		s.now().UTC(),
+	)
+	if err != nil {
+		return err
+	}
+
 	return s.repository.ApproveCardApplication(
 		ctx,
 		req.CustomerID,
@@ -206,6 +245,7 @@ func (s *service) ApproveApplication(
 		req.CreditLimitApproved,
 		decisionBy,
 		req.Reason,
+		event,
 	)
 }
 
@@ -277,4 +317,60 @@ func DecodeCursor(cursorStr string) (map[string]dynamodbtypes.AttributeValue, er
 	}
 
 	return cursor, nil
+}
+
+func (s *service) buildApprovedOutboxEvent(
+	ctx context.Context,
+	customerID, applicationID string,
+	approvedCreditLimit, monthlyIncome int64,
+	score int,
+	decisionAt time.Time,
+) (*outbox.Event, error) {
+	correlationID, ok := logger.CorrelationIDFromContext(ctx)
+	if !ok || correlationID == "" {
+		correlationID = uuid.NewString()
+	}
+
+	event := CardApplicationApprovedEvent{
+		Metadata: CardApplicationApprovedMetadata{
+			EventID:       uuid.NewString(),
+			CorrelationID: correlationID,
+			Timestamp:     s.now().UTC(),
+			Version:       cardApplicationApprovedVersion,
+			SourceService: cardApplicationEventSource,
+		},
+		Data: CardApplicationApprovedData{
+			CustomerID:          customerID,
+			ApplicationID:       applicationID,
+			ApprovedCreditLimit: approvedCreditLimit,
+			MonthlyIncome:       monthlyIncome,
+			Score:               score,
+			DecisionAt:          decisionAt,
+		},
+	}
+
+	outboxEvt, err := outbox.NewEvent(cardApplicationEventSource, cardApplicationApprovedDetailType, event)
+	if err != nil {
+		return nil, fmt.Errorf("create outbox event for card application approved: %w", err)
+	}
+
+	return &outboxEvt, nil
+}
+
+// NOTE: mockScoreContextKey, WithMockScore, and MockScoreFromContext are temporary helpers
+// for rule testing and will be removed once KYC verification and credit bureau scoring are implemented.
+type mockScoreContextKey struct{}
+
+// WithMockScore returns a context carrying an override mock score for testing.
+func WithMockScore(ctx context.Context, score int) context.Context {
+	return context.WithValue(ctx, mockScoreContextKey{}, score)
+}
+
+// MockScoreFromContext retrieves an override mock score from the context if present.
+func MockScoreFromContext(ctx context.Context) (int, bool) {
+	if ctx == nil {
+		return 0, false
+	}
+	score, ok := ctx.Value(mockScoreContextKey{}).(int)
+	return score, ok
 }

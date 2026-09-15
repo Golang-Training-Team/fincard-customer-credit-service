@@ -24,6 +24,7 @@ type mockSubmitter struct {
 	listErr        error
 	lastLimit      int32
 	lastCursor     string
+	lastCtx        context.Context
 }
 
 func (m *mockSubmitter) ApproveApplication(_ context.Context, _ string, _ ApproveApplicationRequest, _ string) error {
@@ -34,10 +35,11 @@ func (m *mockSubmitter) RejectApplication(_ context.Context, _ string, _ RejectA
 	return m.err
 }
 
-func (m *mockSubmitter) CreateCardApplication(_ context.Context, customerID string, request CardApplicationRequest) (CardApplication, error) {
+func (m *mockSubmitter) CreateCardApplication(ctx context.Context, customerID string, request CardApplicationRequest) (CardApplication, error) {
 	if m.err != nil {
 		return CardApplication{}, m.err
 	}
+	m.lastCtx = ctx
 	m.result.CustomerID = customerID
 	m.result.RequestedCreditLimit = request.CreditLimitRequested
 	return m.result, nil
@@ -82,7 +84,7 @@ func TestCreateCardApplication(t *testing.T) {
 		})
 		r.POST("/card-applications", handler.CreateCardApplication)
 
-		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -110,7 +112,7 @@ func TestCreateCardApplication(t *testing.T) {
 		r := gin.New()
 		r.POST("/card-applications", handler.CreateCardApplication)
 
-		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -127,7 +129,7 @@ func TestCreateCardApplication(t *testing.T) {
 		r := gin.New()
 		r.POST("/card-applications", handler.CreateCardApplication)
 
-		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: -100, MockScore: 700})
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: -100})
 		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -136,6 +138,86 @@ func TestCreateCardApplication(t *testing.T) {
 
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("Expected 400, got %d", w.Code)
+		}
+	})
+
+	t.Run("valid_mock_score_header", func(t *testing.T) {
+		submitter := &mockSubmitter{
+			result: CardApplication{
+				ID:     "test-id",
+				Status: StatusApproved,
+			},
+		}
+		handler := NewHandler(submitter)
+
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.POST("/card-applications", handler.CreateCardApplication)
+
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000})
+		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Mock-Credit-Score", "750")
+
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusCreated {
+			t.Fatalf("Expected 201, got %d: %s", w.Code, w.Body.String())
+		}
+		score, ok := MockScoreFromContext(submitter.lastCtx)
+		if !ok || score != 750 {
+			t.Errorf("Expected score 750 in context, got %d (ok=%v)", score, ok)
+		}
+	})
+
+	t.Run("invalid_mock_score_header_non_integer", func(t *testing.T) {
+		handler := NewHandler(&mockSubmitter{})
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.POST("/card-applications", handler.CreateCardApplication)
+
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000})
+		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Mock-Credit-Score", "invalid-number")
+
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Expected 400, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("invalid_mock_score_header_out_of_range", func(t *testing.T) {
+		handler := NewHandler(&mockSubmitter{})
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := logger.WithUserID(c.Request.Context(), "mock-customer-id")
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		r.POST("/card-applications", handler.CreateCardApplication)
+
+		bodyBytes, _ := json.Marshal(CardApplicationRequest{CreditLimitRequested: 50_000_000})
+		req, _ := http.NewRequest(http.MethodPost, "/card-applications", bytes.NewBuffer(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Mock-Credit-Score", "999")
+
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Expected 400, got %d: %s", w.Code, w.Body.String())
 		}
 	})
 }
