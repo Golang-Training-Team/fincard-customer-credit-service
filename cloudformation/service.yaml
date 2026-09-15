@@ -173,6 +173,12 @@ Resources:
               Value: !Ref EnvironmentName
             - Name: AWS_REGION
               Value: !Ref AWS::Region
+            - Name: DYNAMODB_TABLE
+              Value:
+                Fn::ImportValue: !Sub "${AppName}-dynamodb-table-name-${EnvironmentName}"
+            - Name: DYNAMODB_OUTBOX_TABLE
+              Value:
+                Fn::ImportValue: !Sub "${AppName}-outbox-table-name-${EnvironmentName}"
           LogConfiguration:
             LogDriver: awslogs
             Options:
