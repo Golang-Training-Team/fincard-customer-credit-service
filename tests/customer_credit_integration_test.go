@@ -208,9 +208,9 @@ func TestPrivateIntegrationContract(t *testing.T) {
 	requestParameters := requireMappingValue(t, props, "RequestParameters")
 	want := map[string]string{
 		"overwrite:header.X-Request-Source": "fincard-api-gateway",
-		"overwrite:header.X-User-Id":        "$context.authorizer.jwt.claims.sub",
-		"overwrite:header.X-User-Roles":     "$context.authorizer.jwt.claims.groups",
-		"overwrite:header.X-User-Email":     "$context.authorizer.jwt.claims.email",
+		"overwrite:header.X-User-Id":        "$context.authorizer.claims.sub",
+		"overwrite:header.X-User-Roles":     "$context.authorizer.claims.groups",
+		"overwrite:header.X-User-Email":     "$context.authorizer.claims.email",
 		"overwrite:path":                    "$request.path",
 	}
 	for key, value := range want {
