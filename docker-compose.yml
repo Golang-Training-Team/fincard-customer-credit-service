@@ -5,7 +5,7 @@ services:
     ports:
       - "4566:4566"
     environment:
-      - SERVICES=dynamodb,events,s3
+      - SERVICES=dynamodb,events,s3,sqs,pipes,sts
       - DEFAULT_REGION=ap-southeast-1
       - AWS_DEFAULT_REGION=ap-southeast-1
       - DOCKER_HOST=unix:///var/run/docker.sock
@@ -14,7 +14,9 @@ services:
     volumes:
       - "./.localstack:/var/lib/localstack"
       - "/var/run/docker.sock:/var/run/docker.sock"
-      - "./scripts/init-local-db.sh:/etc/localstack/init/ready.d/init-local-db.sh"
+      - "./scripts/init-local-db.sh:/etc/localstack/init/ready.d/01-init-local-db.sh"
+      - "./scripts/init-local-sqs.sh:/etc/localstack/init/ready.d/02-init-local-sqs.sh"
+      - "./scripts/init-local-eventbridge.sh:/etc/localstack/init/ready.d/03-init-local-eventbridge.sh"
     healthcheck:
       test:
         [

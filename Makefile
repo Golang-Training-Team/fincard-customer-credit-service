@@ -1,4 +1,4 @@
-.PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra local-up local-down local-db-init local-db-reset help
+.PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra local-up local-down local-init local-db-init local-sqs-init local-eventbridge-init local-reset help
 
 CONFIG ?= dev
 CI_IMAGE ?= fincard-ci-runner:1.25
@@ -19,7 +19,7 @@ help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 # ==================== LOCAL DEV ====================
-local-up local-db-init: CONFIG = local
+local-up local-init local-db-init local-sqs-init local-eventbridge-init: CONFIG = local
 
 local-up: ## Start LocalStack container in background
 	@docker compose up -d --wait
@@ -30,7 +30,15 @@ local-down: ## Stop and remove LocalStack container
 local-db-init: ## Initialize DynamoDB table in LocalStack
 	@./scripts/init-local-db.sh
 
-local-db-reset: local-down local-up local-db-init ## Tear down, restart, and re-initialize LocalStack
+local-sqs-init: ## Initialize SQS queue in LocalStack
+	@./scripts/init-local-sqs.sh
+
+local-eventbridge-init: ## Initialize EventBridge in LocalStack
+	@./scripts/init-local-eventbridge.sh
+
+local-init: local-db-init local-sqs-init local-eventbridge-init ## Initialize all LocalStack resources
+
+local-reset: local-down local-up local-init ## Tear down, restart, and re-initialize LocalStack
 
 # ==================== CI / APP ====================
 lint: ## Run Linter
@@ -76,6 +84,10 @@ deploy-infra: ## Deploy DynamoDB and ECS Service
 
 	aws cloudformation deploy --template-file cloudformation/shared-data-dynamodb.yaml --stack-name "fincard-shared-data-dynamodb-$(CONFIG)" \
 		--no-fail-on-empty-changeset --parameter-overrides EnvironmentName="$(CONFIG)"
+
+	aws cloudformation deploy --template-file cloudformation/pipe.yaml --stack-name "$(APP_NAME)-pipe-$(CONFIG)" \
+		--capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+		--parameter-overrides AppName="$(APP_NAME)" EnvironmentName="$(CONFIG)"
 
 	aws cloudformation deploy --template-file cloudformation/service.yaml --stack-name "$(APP_NAME)-api-$(CONFIG)" \
 		--capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \

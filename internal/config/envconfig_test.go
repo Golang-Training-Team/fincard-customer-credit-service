@@ -6,7 +6,7 @@ import (
 )
 
 func TestEnvConfigValidate(t *testing.T) {
-	if err := (EnvConfig{DynamoDBTable: "customers-table", DynamoDBSharedDataTable: "shared-table"}).Validate(); err != nil {
+	if err := (EnvConfig{DynamoDBTable: "customers-table", DynamoDBSharedDataTable: "shared-table", DynamoDBOutboxTable: "outbox-table"}).Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
 
@@ -18,6 +18,11 @@ func TestEnvConfigValidate(t *testing.T) {
 	err2 := (EnvConfig{DynamoDBTable: "customers-table"}).Validate()
 	if err2 == nil || !strings.Contains(err2.Error(), "DYNAMODB_SHARED_DATA_TABLE") {
 		t.Fatalf("Validate() error = %v, want missing DYNAMODB_SHARED_DATA_TABLE error", err2)
+	}
+
+	err3 := (EnvConfig{DynamoDBTable: "customers-table", DynamoDBSharedDataTable: "shared"}).Validate()
+	if err3 == nil || !strings.Contains(err3.Error(), "DYNAMODB_OUTBOX_TABLE") {
+		t.Fatalf("Validate() error = %v, want missing DYNAMODB_OUTBOX_TABLE error", err3)
 	}
 }
 

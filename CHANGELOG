@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.19.0] - 2026-09-15
+
+### Added
+
+- Implemented the Transactional Outbox Pattern for reliable event publishing, ensuring database writes and event creation are atomic via DynamoDB `TransactWriteItems`.
+- Implemented an asynchronous, serverless architecture using DynamoDB Streams and AWS EventBridge Pipes to publish events.
+- Added CloudFormation template `pipe.yaml` to deploy `AWS::Pipes::Pipe` and `OutboxPipeRole` for routing events from the outbox stream to the EventBridge bus.
+- Added Outbox event structures and updated the `cardapplication` domain to use the outbox pattern instead of direct publisher dependencies.
+- Added LocalStack provisioning scripts (`init-local-eventbridge.sh`, `docker-compose.yml`) and `Makefile` targets to support local testing of DynamoDB Streams and Pipes.
+
 ## [0.18.0] - 2026-09-13
 
 ### Added

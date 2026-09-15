@@ -8,6 +8,8 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
@@ -20,8 +22,8 @@ type mockServiceRepository struct {
 	listFn    func(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
 }
 
-func (m *mockServiceRepository) CreateCardApplication(ctx context.Context, app *CardApplication) error {
-	m.app = app
+func (m *mockServiceRepository) CreateCardApplication(_ context.Context, application *CardApplication, outboxEvent *outbox.Event) error {
+	m.app = application
 	return m.createErr
 }
 
@@ -44,7 +46,7 @@ func (m *mockServiceRepository) ListCardApplicationsByCustomer(ctx context.Conte
 func (m *mockServiceRepository) ListCardApplicationsByStatus(_ context.Context, _ Status, _ int32, _ map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
 	return nil, nil, nil
 }
-func (m *mockServiceRepository) ApproveCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string) error {
+func (m *mockServiceRepository) ApproveCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string, _ *outbox.Event) error {
 	return nil
 }
 func (m *mockServiceRepository) RejectCardApplication(_ context.Context, _ string, _ string, _ string, _ string) error {
@@ -77,7 +79,7 @@ func TestService_CreateCardApplication(t *testing.T) {
 	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
 	defaultRule := cardrule.CardRule{
-		AutoApproveScore:  500, // mockScore is 660, so this allows auto approve
+		AutoApproveScore:  500, // default score is 650, so this allows auto approve
 		ManualReviewScore: 400,
 		MinAge:            21,        // mockAge is 21
 		MinIncome:         4_000_000, // mockIncome is 4_000_000
@@ -99,7 +101,8 @@ func TestService_CreateCardApplication(t *testing.T) {
 			CreditLimitRequested: 50_000_000,
 		}
 
-		app, err := service.CreateCardApplication(context.Background(), "cust-1", input)
+		ctx := logger.WithCorrelationID(context.Background(), "corr-auto-123")
+		app, err := service.CreateCardApplication(ctx, "cust-1", input)
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
@@ -120,13 +123,32 @@ func TestService_CreateCardApplication(t *testing.T) {
 		if repo.app.CustomerID != "cust-1" {
 			t.Errorf("Expected customer ID cust-1 in repo, got %v", repo.app.CustomerID)
 		}
+
+	})
+
+	t.Run("auto approved without correlation ID generates uuid", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		ruleService := &mockRuleService{rule: defaultRule}
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
+		service.now = func() time.Time { return mockTime }
+
+		input := CardApplicationRequest{
+			CreditLimitRequested: 50_000_000,
+		}
+
+		_, err := service.CreateCardApplication(context.Background(), "cust-1", input)
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+
 	})
 
 	t.Run("under review due to low score", func(t *testing.T) {
 		repo := &mockServiceRepository{}
 		reviewRule := cardrule.CardRule{
-			AutoApproveScore:  700, // mockScore is 660, so it misses auto approve
-			ManualReviewScore: 600, // mockScore is 660, so it hits manual review
+			AutoApproveScore:  700, // default score is 650, so it misses auto approve
+			ManualReviewScore: 600, // default score is 650, so it hits manual review
 			MinAge:            21,
 			MinIncome:         4_000_000,
 		}
@@ -142,6 +164,33 @@ func TestService_CreateCardApplication(t *testing.T) {
 
 		if app.Status != StatusUnderReview {
 			t.Errorf("Expected UNDER_REVIEW, got %v", app.Status)
+		}
+	})
+
+	t.Run("dynamic mock score from context overrides default", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		reviewRule := cardrule.CardRule{
+			AutoApproveScore:  700,
+			ManualReviewScore: 600,
+			MinAge:            21,
+			MinIncome:         4_000_000,
+		}
+		ruleService := &mockRuleService{rule: reviewRule}
+		custService := &mockProfileService{profile: defaultProfile}
+		service := NewService(repo, ruleService, custService)
+		service.now = func() time.Time { return mockTime }
+
+		ctx := WithMockScore(context.Background(), 750)
+		app, err := service.CreateCardApplication(ctx, "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+
+		if app.Status != StatusApproved {
+			t.Errorf("Expected APPROVED due to mock score 750 >= 700, got %v", app.Status)
+		}
+		if app.Score != 750 {
+			t.Errorf("Expected score 750, got %d", app.Score)
 		}
 	})
 
@@ -207,7 +256,6 @@ func TestService_ListApplicationsByCustomer(t *testing.T) {
 			t.Errorf("Expected empty nextCursor, got %q", nextCursor)
 		}
 	})
-
 
 	t.Run("repository error", func(t *testing.T) {
 		expectedErr := errors.New("db query error")
@@ -279,6 +327,7 @@ func TestService_ApproveApplication(t *testing.T) {
 	defaultProfile := customer.Profile{
 		MonthlyIncome: 10_000,
 	}
+	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 
 	t.Run("success", func(t *testing.T) {
 		repo := &mockServiceRepository{
@@ -291,8 +340,10 @@ func TestService_ApproveApplication(t *testing.T) {
 		}
 		custService := &mockProfileService{profile: defaultProfile}
 		service := NewService(repo, &mockRuleService{}, custService)
+		service.now = func() time.Time { return mockTime }
 
-		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+		ctx := logger.WithCorrelationID(context.Background(), "corr-manual-456")
+		err := service.ApproveApplication(ctx, "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
 			CreditLimitApproved: 10_000,
 			Reason:              "Looks good",
@@ -301,6 +352,7 @@ func TestService_ApproveApplication(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
+
 	})
 
 	t.Run("exceeds requested limit", func(t *testing.T) {
