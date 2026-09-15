@@ -206,8 +206,7 @@ Resources:
     Type: AWS::ECS::Service
     Properties:
       ServiceName: !Sub ${AppName}-${EnvironmentName}
-      Cluster:
-        Fn::ImportValue: !Sub fincard-ecs-cluster-arn-${EnvironmentName}
+      Cluster: !Sub fincard-${EnvironmentName}
       TaskDefinition: !Ref ECSTaskDefinition
       DesiredCount: 1
       CapacityProviderStrategy:

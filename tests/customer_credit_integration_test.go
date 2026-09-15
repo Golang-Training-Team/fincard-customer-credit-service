@@ -145,7 +145,7 @@ func TestCloudMapServiceContract(t *testing.T) {
 func TestECSServiceRegistryAndSharedNetworkImports(t *testing.T) {
 	root := loadServiceTemplate(t)
 	serviceProps := properties(t, resource(t, root, "ECSService"))
-	assertImport(t, requireMappingValue(t, serviceProps, "Cluster"), "fincard-ecs-cluster-arn-${EnvironmentName}")
+	assertScalar(t, requireMappingValue(t, serviceProps, "Cluster"), "!Sub", "fincard-${EnvironmentName}")
 
 	registries := requireSequence(t, requireMappingValue(t, serviceProps, "ServiceRegistries"), 1)
 	registry := registries[0]

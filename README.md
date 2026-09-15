@@ -77,7 +77,6 @@ The service stack consumes the environment-scoped resources owned by `fincard-in
 
 - `fincard-vpc-id-${EnvironmentName}`
 - `fincard-subnet1-id-${EnvironmentName}` and `fincard-subnet2-id-${EnvironmentName}`
-- `fincard-ecs-cluster-arn-${EnvironmentName}`
 - `fincard-service-discovery-namespace-id-${EnvironmentName}`
 - `fincard-vpc-link-security-group-id-${EnvironmentName}`
 - `fincard-vpc-link-id-${EnvironmentName}`
