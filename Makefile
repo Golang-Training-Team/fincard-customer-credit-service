@@ -54,6 +54,7 @@ validate-cfn: ## Validate all CloudFormation templates
 	@echo "=== Validating CloudFormation Templates ==="
 	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/dynamodb.yaml
 	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/ecr.yaml
+	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/pipe.yaml
 	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/shared-data-dynamodb.yaml
 	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/service.yaml
 
