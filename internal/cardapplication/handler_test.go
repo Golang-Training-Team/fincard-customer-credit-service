@@ -27,12 +27,18 @@ type mockSubmitter struct {
 	lastCtx        context.Context
 }
 
-func (m *mockSubmitter) ApproveApplication(_ context.Context, _ string, _ ApproveApplicationRequest, _ string) error {
-	return m.err
+func (m *mockSubmitter) ApproveApplication(_ context.Context, _ string, _ ApproveApplicationRequest, _ string) (CardApplication, error) {
+	if m.err != nil {
+		return CardApplication{}, m.err
+	}
+	return m.result, nil
 }
 
-func (m *mockSubmitter) RejectApplication(_ context.Context, _ string, _ RejectApplicationRequest, _ string) error {
-	return m.err
+func (m *mockSubmitter) RejectApplication(_ context.Context, _ string, _ RejectApplicationRequest, _ string) (CardApplication, error) {
+	if m.err != nil {
+		return CardApplication{}, m.err
+	}
+	return m.result, nil
 }
 
 func (m *mockSubmitter) CreateCardApplication(ctx context.Context, customerID string, request CardApplicationRequest) (CardApplication, error) {
@@ -427,7 +433,20 @@ func TestApproveCardApplication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	t.Run("success", func(t *testing.T) {
-		mockService := &mockSubmitter{}
+		mockService := &mockSubmitter{
+			result: CardApplication{
+				ID:                   "app-1",
+				CustomerID:           "cust-1",
+				Status:               StatusApproved,
+				RequestedCreditLimit: 50_000_000,
+				ApprovedCreditLimit:  50_000_000,
+				Score:                720,
+				DecisionType:         DecisionTypeManual,
+				DecisionBy:           "officer-1",
+				DecisionReason:       "Verified income",
+				CreatedAt:            time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC),
+			},
+		}
 		handler := NewHandler(mockService)
 
 		r := gin.New()
@@ -444,8 +463,16 @@ func TestApproveCardApplication(t *testing.T) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 
-		if w.Code != http.StatusNoContent {
-			t.Fatalf("Expected 204, got %d: %s", w.Code, w.Body.String())
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+
+		var resp CardApplicationResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("Failed to unmarshal response: %v", err)
+		}
+		if resp.ID != "app-1" || resp.Status != "APPROVED" || resp.Score != 720 || resp.ApprovedCreditLimit != 50_000_000 {
+			t.Fatalf("Unexpected response fields: %+v", resp)
 		}
 	})
 
@@ -495,7 +522,19 @@ func TestRejectCardApplication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	t.Run("success", func(t *testing.T) {
-		mockService := &mockSubmitter{}
+		mockService := &mockSubmitter{
+			result: CardApplication{
+				ID:                   "app-1",
+				CustomerID:           "cust-1",
+				Status:               StatusRejected,
+				RequestedCreditLimit: 50_000_000,
+				Score:                450,
+				DecisionType:         DecisionTypeManual,
+				DecisionBy:           "officer-1",
+				DecisionReason:       "DTI too high",
+				CreatedAt:            time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC),
+			},
+		}
 		handler := NewHandler(mockService)
 
 		r := gin.New()
@@ -512,8 +551,16 @@ func TestRejectCardApplication(t *testing.T) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 
-		if w.Code != http.StatusNoContent {
-			t.Fatalf("Expected 204, got %d: %s", w.Code, w.Body.String())
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+
+		var resp CardApplicationResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("Failed to unmarshal response: %v", err)
+		}
+		if resp.ID != "app-1" || resp.Status != "REJECTED" || resp.Score != 450 {
+			t.Fatalf("Unexpected response fields: %+v", resp)
 		}
 	})
 

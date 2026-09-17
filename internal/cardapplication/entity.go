@@ -98,7 +98,7 @@ func BuildCreatedAtGSISortKey(createdAt time.Time) string {
 func CardApplicationToCardItem(app CardApplication) CardApplicationItem {
 	decisionAt := ""
 	if app.DecisionAt != nil {
-		decisionAt = app.DecisionAt.UTC().Format(time.RFC3339Nano)
+		decisionAt = app.DecisionAt.UTC().Format(time.RFC3339)
 	}
 
 	return CardApplicationItem{
@@ -122,8 +122,8 @@ func CardApplicationToCardItem(app CardApplication) CardApplicationItem {
 		DecisionReason:      app.DecisionReason,
 		DecisionAt:          decisionAt,
 
-		CreatedAt: app.CreatedAt.UTC().Format(time.RFC3339Nano),
-		UpdatedAt: app.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		CreatedAt: app.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt: app.UpdatedAt.UTC().Format(time.RFC3339),
 	}
 }
 
@@ -141,19 +141,19 @@ func CardItemToCardApplication(item CardApplicationItem) (CardApplication, error
 			"map card application item: partition key %q does not match customer ID", item.PK)
 	}
 
-	createdAt, err := time.Parse(time.RFC3339Nano, item.CreatedAt)
+	createdAt, err := time.Parse(time.RFC3339, item.CreatedAt)
 	if err != nil {
 		return CardApplication{}, fmt.Errorf("map card application item: parse CreatedAt: %w", err)
 	}
 
-	updatedAt, err := time.Parse(time.RFC3339Nano, item.UpdatedAt)
+	updatedAt, err := time.Parse(time.RFC3339, item.UpdatedAt)
 	if err != nil {
 		return CardApplication{}, fmt.Errorf("map card application item: parse UpdatedAt: %w", err)
 	}
 
 	var decisionAt *time.Time
 	if item.DecisionAt != "" {
-		t, err := time.Parse(time.RFC3339Nano, item.DecisionAt)
+		t, err := time.Parse(time.RFC3339, item.DecisionAt)
 		if err != nil {
 			return CardApplication{}, fmt.Errorf("map card application item: parse DecisionAt: %w", err)
 		}

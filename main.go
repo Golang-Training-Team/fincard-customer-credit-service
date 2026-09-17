@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -14,12 +15,16 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/docs"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/eventbridge"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
+
+//go:embed swagger.yaml
+var swaggerSpec []byte
 
 func main() {
 	if err := run(); err != nil {
@@ -76,8 +81,9 @@ func run() error {
 	cardAppRepository := cardapplication.NewRepository(dbClient, envConfig.DynamoDBTable, envConfig.DynamoDBOutboxTable)
 	cardAppService := cardapplication.NewService(cardAppRepository, cardRuleService, profileService)
 	cardAppHandler := cardapplication.NewHandler(cardAppService)
+	docsHandler := docs.NewHandler(swaggerSpec)
 
-	router := internal.NewRouter(healthHandler, customerHandler, cardAppHandler)
+	router := internal.NewRouter(healthHandler, customerHandler, cardAppHandler, docsHandler)
 
 	// 6. Start HTTP server with slowloris protection.
 	srv := &http.Server{

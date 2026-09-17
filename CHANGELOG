@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.20.0] - 2026-09-17
+
+### Added
+
+- Added Swagger Web UI endpoint (`GET /swagger`) and OpenAPI specification endpoint (`GET /swagger.yaml`) serving embedded `swagger.yaml` via `//go:embed`.
+- Added `score` field to `CardApplicationResponse` across DTO, handler, and OpenAPI contract.
+- Enhanced `POST /v1/card-applications/:id/approve` and `POST /v1/card-applications/:id/reject` to return `CardApplicationResponse` (HTTP 200) instead of HTTP 204.
+- Added direct AWS Cognito authentication endpoints (`POST /auth/login` and `POST /auth/refresh-token`) to `swagger.yaml` for testing tokens directly via Swagger UI with browser CORS support.
+- Added `BearerAuth` security scheme to OpenAPI specification to enable the **Authorize** dialog in Swagger UI.
+
+### Changed
+
+- Synchronized decision timestamp between application service and repository (`ApproveCardApplication` and `RejectCardApplication` accept `decisionAt time.Time`).
+- Standardized timestamp persistence format in `cardapplication` repository and entity mapping to `time.RFC3339` instead of `RFC3339Nano` for consistency with DynamoDB GSI sort key format.
+- Excluded internal tooling routes (`/swagger`, `/swagger.yaml`) from the OpenAPI specification to maintain API documentation cleanliness.
+
 ## [0.19.0] - 2026-09-15
 
 ### Added

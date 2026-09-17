@@ -143,6 +143,7 @@ func toCardApplicationResponse(application CardApplication) CardApplicationRespo
 		Status:               string(application.Status),
 		RequestedCreditLimit: application.RequestedCreditLimit,
 		ApprovedCreditLimit:  application.ApprovedCreditLimit,
+		Score:                application.Score,
 		DecisionType:         string(application.DecisionType),
 		DecisionBy:           application.DecisionBy,
 		DecisionReason:       application.DecisionReason,
@@ -198,7 +199,7 @@ func (h *Handler) ApproveCardApplication(c *gin.Context) {
 		return
 	}
 
-	err := h.service.ApproveApplication(c.Request.Context(), id, request, officerID)
+	application, err := h.service.ApproveApplication(c.Request.Context(), id, request, officerID)
 	if err != nil {
 		var apiErr *apperrors.ErrorResponse
 		if stderrors.As(err, &apiErr) {
@@ -212,7 +213,7 @@ func (h *Handler) ApproveCardApplication(c *gin.Context) {
 		return
 	}
 
-	c.Status(http.StatusNoContent)
+	c.JSON(http.StatusOK, toCardApplicationResponse(application))
 }
 
 // RejectCardApplication handles the manual rejection of a card application.
@@ -245,7 +246,7 @@ func (h *Handler) RejectCardApplication(c *gin.Context) {
 		return
 	}
 
-	err := h.service.RejectApplication(c.Request.Context(), id, request, officerID)
+	application, err := h.service.RejectApplication(c.Request.Context(), id, request, officerID)
 	if err != nil {
 		var apiErr *apperrors.ErrorResponse
 		if stderrors.As(err, &apiErr) {
@@ -259,5 +260,5 @@ func (h *Handler) RejectCardApplication(c *gin.Context) {
 		return
 	}
 
-	c.Status(http.StatusNoContent)
+	c.JSON(http.StatusOK, toCardApplicationResponse(application))
 }

@@ -46,6 +46,7 @@ type Repository interface {
 		approvedCreditLimit int64,
 		decisionBy string,
 		decisionReason string,
+		decisionAt time.Time,
 		outboxEvent *outbox.Event,
 	) error
 
@@ -55,6 +56,7 @@ type Repository interface {
 		applicationID string,
 		decisionBy string,
 		decisionReason string,
+		decisionAt time.Time,
 	) error
 }
 
@@ -300,9 +302,13 @@ func (r *repository) ApproveCardApplication(
 	approvedCreditLimit int64,
 	decisionBy string,
 	decisionReason string,
+	decisionAt time.Time,
 	outboxEvent *outbox.Event,
 ) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if decisionAt.IsZero() {
+		decisionAt = time.Now().UTC()
+	}
+	now := decisionAt.UTC().Format(time.RFC3339)
 	cond, update := buildApproveUpdateExpression(approvedCreditLimit, decisionBy, decisionReason, now)
 
 	expr, err := expression.NewBuilder().WithCondition(cond).WithUpdate(update).Build()
@@ -356,8 +362,12 @@ func (r *repository) RejectCardApplication(
 	applicationID string,
 	decisionBy string,
 	decisionReason string,
+	decisionAt time.Time,
 ) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if decisionAt.IsZero() {
+		decisionAt = time.Now().UTC()
+	}
+	now := decisionAt.UTC().Format(time.RFC3339)
 
 	cond, update := buildRejectUpdateExpression(decisionBy, decisionReason, now)
 
