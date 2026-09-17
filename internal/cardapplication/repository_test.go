@@ -79,7 +79,7 @@ func TestRepository_CreateCardApplication(t *testing.T) {
 
 func TestRepository_GetCardApplicationByID(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+		nowStr := time.Now().UTC().Format(time.RFC3339)
 		mockClient := &mockDynamoDBClient{
 			getItemOutput: &dynamodb.GetItemOutput{
 				Item: map[string]dynamodbtypes.AttributeValue{
@@ -120,7 +120,7 @@ func TestRepository_GetCardApplicationByID(t *testing.T) {
 }
 
 func TestRepository_ListCardApplicationsByCustomer(t *testing.T) {
-	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	nowStr := time.Now().UTC().Format(time.RFC3339)
 	nextKey := map[string]dynamodbtypes.AttributeValue{
 		"PK": &dynamodbtypes.AttributeValueMemberS{Value: "CUSTOMER#cust-1"},
 		"SK": &dynamodbtypes.AttributeValueMemberS{Value: "APPLICATION#app-1"},
@@ -207,7 +207,7 @@ func TestRepository_ListCardApplicationsByCustomer(t *testing.T) {
 }
 
 func TestRepository_ListCardApplicationsByStatus(t *testing.T) {
-	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	nowStr := time.Now().UTC().Format(time.RFC3339)
 	nextKey := map[string]dynamodbtypes.AttributeValue{
 		"GSI1PK": &dynamodbtypes.AttributeValueMemberS{Value: "STATUS#UNDER_REVIEW"},
 		"GSI1SK": &dynamodbtypes.AttributeValueMemberS{Value: "CREATED_AT#" + nowStr},
@@ -249,11 +249,13 @@ func TestRepository_ListCardApplicationsByStatus(t *testing.T) {
 }
 
 func TestRepository_ApproveRejectCardApplication(t *testing.T) {
+	now := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
+
 	t.Run("approve success", func(t *testing.T) {
 		mockClient := &mockDynamoDBClient{}
 		repo := NewRepository(mockClient, "test-table", "outbox-table")
 
-		err := repo.ApproveCardApplication(context.Background(), "cust-1", "app-1", 50000000, "officer-1", "looks good", nil)
+		err := repo.ApproveCardApplication(context.Background(), "cust-1", "app-1", 50000000, "officer-1", "looks good", now, nil)
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
@@ -269,7 +271,7 @@ func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 		}
 		repo := NewRepository(mockClient, "test-table", "outbox-table")
 
-		err := repo.ApproveCardApplication(context.Background(), "cust-1", "app-1", 50000000, "officer-1", "looks good", nil)
+		err := repo.ApproveCardApplication(context.Background(), "cust-1", "app-1", 50000000, "officer-1", "looks good", now, nil)
 		if err == nil {
 			t.Fatalf("Expected conflict error")
 		}
@@ -279,7 +281,7 @@ func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 		mockClient := &mockDynamoDBClient{}
 		repo := NewRepository(mockClient, "test-table", "outbox-table")
 
-		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", "officer-1", "poor credit")
+		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", "officer-1", "poor credit", now)
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
@@ -291,7 +293,7 @@ func TestRepository_ApproveRejectCardApplication(t *testing.T) {
 		}
 		repo := NewRepository(mockClient, "test-table", "outbox-table")
 
-		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", "officer-1", "poor credit")
+		err := repo.RejectCardApplication(context.Background(), "cust-1", "app-1", "officer-1", "poor credit", now)
 		if err == nil {
 			t.Fatalf("Expected conflict error")
 		}

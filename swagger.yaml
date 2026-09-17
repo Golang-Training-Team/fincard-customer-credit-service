@@ -1,14 +1,164 @@
 openapi: 3.0.3
 info:
   title: FinCard Customer Credit Service API
-  version: 0.19.0
+  version: 0.20.0
   description: HTTP contract for customer profiles, health probes, and currently registered card-application routes.
 servers:
   - url: /
+security:
+  - BearerAuth: []
 paths:
+  /auth/login:
+    post:
+      servers:
+        - url: https://cognito-idp.ap-southeast-1.amazonaws.com
+          description: AWS Cognito Identity Provider (ap-southeast-1)
+      tags:
+        - Authentication
+      summary: Login via AWS Cognito (InitiateAuth)
+      description: |
+        Directly initiates authentication with AWS Cognito User Pool to obtain `AccessToken`, `IdToken`, and `RefreshToken`.
+        Executes directly against the AWS Cognito URL via browser CORS without requiring backend proxy code.
+      operationId: cognitoInitiateAuth
+      security: []
+      parameters:
+        - name: x-amz-target
+          in: header
+          required: true
+          description: AWS Cognito target action
+          schema:
+            type: string
+            default: AWSCognitoIdentityProviderService.InitiateAuth
+          example: AWSCognitoIdentityProviderService.InitiateAuth
+      requestBody:
+        required: true
+        content:
+          application/x-amz-json-1.1:
+            schema:
+              type: object
+              required:
+                - AuthFlow
+                - ClientId
+                - AuthParameters
+              properties:
+                AuthFlow:
+                  type: string
+                  default: USER_PASSWORD_AUTH
+                  example: USER_PASSWORD_AUTH
+                ClientId:
+                  type: string
+                  default: 2m846co7v9mm2m0atb26enh47r
+                  example: 2m846co7v9mm2m0atb26enh47r
+                AuthParameters:
+                  type: object
+                  required:
+                    - USERNAME
+                    - PASSWORD
+                  properties:
+                    USERNAME:
+                      type: string
+                      example: test_customer@gmail.com
+                    PASSWORD:
+                      type: string
+                      example: Golang@12345
+      responses:
+        "200":
+          description: Authentication successful. Copy the IdToken or AccessToken to use in requests.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  AuthenticationResult:
+                    type: object
+                    properties:
+                      AccessToken:
+                        type: string
+                      ExpiresIn:
+                        type: integer
+                      IdToken:
+                        type: string
+                      RefreshToken:
+                        type: string
+                      TokenType:
+                        type: string
+                  ChallengeParameters:
+                    type: object
+  /auth/refresh-token:
+    post:
+      servers:
+        - url: https://cognito-idp.ap-southeast-1.amazonaws.com
+          description: AWS Cognito Identity Provider (ap-southeast-1)
+      tags:
+        - Authentication
+      summary: Refresh Token via AWS Cognito (InitiateAuth)
+      description: |
+        Refreshes expired `AccessToken` and `IdToken` using a valid `RefreshToken`.
+        Executes directly against the AWS Cognito URL via browser CORS without requiring backend proxy code.
+      operationId: cognitoRefreshToken
+      security: []
+      parameters:
+        - name: x-amz-target
+          in: header
+          required: true
+          description: AWS Cognito target action
+          schema:
+            type: string
+            default: AWSCognitoIdentityProviderService.InitiateAuth
+          example: AWSCognitoIdentityProviderService.InitiateAuth
+      requestBody:
+        required: true
+        content:
+          application/x-amz-json-1.1:
+            schema:
+              type: object
+              required:
+                - AuthFlow
+                - ClientId
+                - AuthParameters
+              properties:
+                AuthFlow:
+                  type: string
+                  default: REFRESH_TOKEN_AUTH
+                  example: REFRESH_TOKEN_AUTH
+                ClientId:
+                  type: string
+                  default: 2m846co7v9mm2m0atb26enh47r
+                  example: 2m846co7v9mm2m0atb26enh47r
+                AuthParameters:
+                  type: object
+                  required:
+                    - REFRESH_TOKEN
+                  properties:
+                    REFRESH_TOKEN:
+                      type: string
+                      description: The refresh token obtained from login.
+                      example: ""
+      responses:
+        "200":
+          description: Token refreshed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  AuthenticationResult:
+                    type: object
+                    properties:
+                      AccessToken:
+                        type: string
+                      ExpiresIn:
+                        type: integer
+                      IdToken:
+                        type: string
+                      TokenType:
+                        type: string
+                  ChallengeParameters:
+                    type: object
   /health:
     get:
       operationId: getLiveness
+      security: []
       summary: Liveness probe
       responses:
         "200":
@@ -22,6 +172,7 @@ paths:
   /ready:
     get:
       operationId: getReadiness
+      security: []
       summary: DynamoDB readiness probe
       responses:
         "200":
@@ -247,8 +398,12 @@ paths:
               credit_limit_approved: 40000000
               reason: Verified income and documents
       responses:
-        "204":
+        "200":
           description: Card application approved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardApplicationResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -288,8 +443,12 @@ paths:
               customer_id: cust-123
               reason: DTI exceeds limit
       responses:
-        "204":
+        "200":
           description: Card application rejected successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardApplicationResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -311,6 +470,12 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Enter the Cognito IdToken or AccessToken obtained from the login endpoint.
   parameters:
     CorrelationID:
       name: X-Correlation-ID
@@ -536,6 +701,10 @@ components:
         approved_credit_limit:
           type: integer
           format: int64
+        score:
+          type: integer
+          description: Credit score calculated during application submission.
+          example: 650
         decision_type:
           type: string
           enum: [AUTO, MANUAL]

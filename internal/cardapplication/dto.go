@@ -20,6 +20,7 @@ type CardApplicationResponse struct {
 	Status               string     `json:"status"`
 	RequestedCreditLimit int64      `json:"requested_credit_limit"`
 	ApprovedCreditLimit  int64      `json:"approved_credit_limit,omitempty"`
+	Score                int        `json:"score"`
 	DecisionType         string     `json:"decision_type,omitempty"`
 	DecisionBy           string     `json:"decision_by,omitempty"`
 	DecisionReason       string     `json:"decision_reason,omitempty"`

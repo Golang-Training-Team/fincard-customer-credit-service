@@ -210,6 +210,10 @@ Resources:
           Subnets:
             - Fn::ImportValue: !Ref PublicSubnet1
             - Fn::ImportValue: !Ref PublicSubnet2
+      ServiceRegistries:
+        - RegistryArn:
+            Fn::ImportValue: !Sub fincard-customer-credit-cloudmap-service-arn-${EnvironmentName}
+          Port: 8080
       Tags:
         - Key: AppName
           Value: !Ref AppName

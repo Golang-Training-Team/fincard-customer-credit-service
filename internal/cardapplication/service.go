@@ -26,8 +26,18 @@ type Service interface {
 		limit int32,
 		cursor string,
 	) ([]CardApplication, string, error)
-	ApproveApplication(ctx context.Context, id string, req ApproveApplicationRequest, decisionBy string) error
-	RejectApplication(ctx context.Context, id string, req RejectApplicationRequest, decisionBy string) error
+	ApproveApplication(
+		ctx context.Context,
+		id string,
+		req ApproveApplicationRequest,
+		decisionBy string,
+	) (CardApplication, error)
+	RejectApplication(
+		ctx context.Context,
+		id string,
+		req RejectApplicationRequest,
+		decisionBy string,
+	) (CardApplication, error)
 }
 
 // Service implements card application use cases.
@@ -196,35 +206,38 @@ func (s *service) ListApplicationsByCustomer(
 }
 
 // ApproveApplication approves a card application after manual review.
+//
+//nolint:funlen
 func (s *service) ApproveApplication(
 	ctx context.Context,
 	id string,
 	req ApproveApplicationRequest,
 	decisionBy string,
-) error {
+) (CardApplication, error) {
 	app, err := s.repository.GetCardApplicationByID(ctx, id, req.CustomerID)
 	if err != nil {
-		return err
+		return CardApplication{}, err
 	}
 
 	if app.Status != StatusUnderReview {
-		return apperrors.Conflict("Card application is not in UNDER REVIEW status")
+		return CardApplication{}, apperrors.Conflict("Card application is not in UNDER REVIEW status")
 	}
 
 	if req.CreditLimitApproved > app.RequestedCreditLimit {
-		return apperrors.BadRequest("Approved credit limit cannot exceed requested credit limit")
+		return CardApplication{}, apperrors.BadRequest("Approved credit limit cannot exceed requested credit limit")
 	}
 
 	profile, err := s.customerService.GetProfile(ctx, req.CustomerID)
 	if err != nil {
-		return err
+		return CardApplication{}, err
 	}
 
 	maxAllowed := 3 * profile.MonthlyIncome
 	if req.CreditLimitApproved > maxAllowed {
-		return apperrors.BadRequest("Approved credit limit cannot exceed maximum allowed")
+		return CardApplication{}, apperrors.BadRequest("Approved credit limit cannot exceed maximum allowed")
 	}
 
+	now := s.now().UTC()
 	event, err := s.buildApprovedOutboxEvent(
 		ctx,
 		req.CustomerID,
@@ -232,21 +245,34 @@ func (s *service) ApproveApplication(
 		req.CreditLimitApproved,
 		app.MonthlyIncome,
 		app.Score,
-		s.now().UTC(),
+		now,
 	)
 	if err != nil {
-		return err
+		return CardApplication{}, err
 	}
 
-	return s.repository.ApproveCardApplication(
+	if err := s.repository.ApproveCardApplication(
 		ctx,
 		req.CustomerID,
 		id,
 		req.CreditLimitApproved,
 		decisionBy,
 		req.Reason,
+		now,
 		event,
-	)
+	); err != nil {
+		return CardApplication{}, err
+	}
+
+	app.Status = StatusApproved
+	app.ApprovedCreditLimit = req.CreditLimitApproved
+	app.DecisionType = DecisionTypeManual
+	app.DecisionBy = decisionBy
+	app.DecisionReason = req.Reason
+	app.DecisionAt = &now
+	app.UpdatedAt = now
+
+	return *app, nil
 }
 
 // RejectApplication rejects a card application after manual review.
@@ -255,23 +281,36 @@ func (s *service) RejectApplication(
 	id string,
 	req RejectApplicationRequest,
 	decisionBy string,
-) error {
+) (CardApplication, error) {
 	app, err := s.repository.GetCardApplicationByID(ctx, id, req.CustomerID)
 	if err != nil {
-		return err
+		return CardApplication{}, err
 	}
 
 	if app.Status != StatusUnderReview {
-		return apperrors.Conflict("Card application is not in UNDER REVIEW status")
+		return CardApplication{}, apperrors.Conflict("Card application is not in UNDER REVIEW status")
 	}
 
-	return s.repository.RejectCardApplication(
+	now := s.now().UTC()
+	if err := s.repository.RejectCardApplication(
 		ctx,
 		req.CustomerID,
 		id,
 		decisionBy,
 		req.Reason,
-	)
+		now,
+	); err != nil {
+		return CardApplication{}, err
+	}
+
+	app.Status = StatusRejected
+	app.DecisionType = DecisionTypeManual
+	app.DecisionBy = decisionBy
+	app.DecisionReason = req.Reason
+	app.DecisionAt = &now
+	app.UpdatedAt = now
+
+	return *app, nil
 }
 
 // EncodeCursor serializes a DynamoDB LastEvaluatedKey map into a URL-safe base64 string.

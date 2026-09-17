@@ -6,6 +6,7 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/docs"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 	"github.com/Golang-Training-Team/pkg/common/middleware"
 	"github.com/gin-gonic/gin"
@@ -17,6 +18,7 @@ func NewRouter(
 	healthHandler *health.Handler,
 	customerHandler *customer.Handler,
 	cardAppHandler *cardapplication.Handler,
+	docsHandler *docs.Handler,
 ) http.Handler {
 	r := gin.New()
 
@@ -26,6 +28,8 @@ func NewRouter(
 
 	r.GET("/health", healthHandler.Liveness)
 	r.GET("/ready", healthHandler.Readiness)
+	r.GET("/swagger", docsHandler.UI)
+	r.GET("/swagger.yaml", docsHandler.Spec)
 
 	v1 := r.Group("/v1")
 	{

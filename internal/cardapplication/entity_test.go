@@ -38,14 +38,14 @@ func TestCardApplicationToCardItem(t *testing.T) {
 	if item.GSI1SK != "CREATED_AT#"+now.Format(time.RFC3339) {
 		t.Errorf("Expected GSI1SK with formatted time, got %q", item.GSI1SK)
 	}
-	if item.DecisionAt != now.Format(time.RFC3339Nano) {
+	if item.DecisionAt != now.Format(time.RFC3339) {
 		t.Errorf("Expected DecisionAt with formatted time, got %q", item.DecisionAt)
 	}
 }
 
 func TestCardItemToCardApplication_Success(t *testing.T) {
 	now := time.Now().UTC()
-	formattedNow := now.Format(time.RFC3339Nano)
+	formattedNow := now.Format(time.RFC3339)
 
 	item := CardApplicationItem{
 		PK:                   "CUSTOMER#cust-1",
@@ -73,7 +73,7 @@ func TestCardItemToCardApplication_Success(t *testing.T) {
 	if app.ID != "app-1" || app.CustomerID != "cust-1" || app.Status != StatusUnderReview {
 		t.Errorf("Mapped basic fields incorrectly: %+v", app)
 	}
-	if app.CreatedAt.Format(time.RFC3339Nano) != formattedNow {
+	if app.CreatedAt.Format(time.RFC3339) != formattedNow {
 		t.Errorf("Mapped created at incorrectly: %v", app.CreatedAt)
 	}
 	if app.DecisionAt != nil {
@@ -82,7 +82,7 @@ func TestCardItemToCardApplication_Success(t *testing.T) {
 }
 
 func TestCardItemToCardApplication_Errors(t *testing.T) {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now().UTC().Format(time.RFC3339)
 
 	validItem := func() CardApplicationItem {
 		return CardApplicationItem{
