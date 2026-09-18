@@ -17,9 +17,11 @@ type mockServiceRepository struct {
 	createErr error
 	app       *CardApplication
 	listApps  []CardApplication
-	listErr   error
-	nextKey   map[string]dynamodbtypes.AttributeValue
-	listFn    func(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
+	listErr    error
+	nextKey    map[string]dynamodbtypes.AttributeValue
+	listFn     func(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
+	approvedAt time.Time
+	rejectedAt time.Time
 }
 
 func (m *mockServiceRepository) CreateCardApplication(_ context.Context, application *CardApplication, outboxEvent *outbox.Event) error {
@@ -46,10 +48,12 @@ func (m *mockServiceRepository) ListCardApplicationsByCustomer(ctx context.Conte
 func (m *mockServiceRepository) ListCardApplicationsByStatus(_ context.Context, _ Status, _ int32, _ map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error) {
 	return nil, nil, nil
 }
-func (m *mockServiceRepository) ApproveCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string, _ *outbox.Event) error {
+func (m *mockServiceRepository) ApproveCardApplication(_ context.Context, _ string, _ string, _ int64, _ string, _ string, decisionAt time.Time, _ *outbox.Event) error {
+	m.approvedAt = decisionAt
 	return nil
 }
-func (m *mockServiceRepository) RejectCardApplication(_ context.Context, _ string, _ string, _ string, _ string) error {
+func (m *mockServiceRepository) RejectCardApplication(_ context.Context, _ string, _ string, _ string, _ string, decisionAt time.Time) error {
+	m.rejectedAt = decisionAt
 	return nil
 }
 
@@ -336,6 +340,7 @@ func TestService_ApproveApplication(t *testing.T) {
 				CustomerID:           "cust-1",
 				Status:               StatusUnderReview,
 				RequestedCreditLimit: 20_000,
+				Score:                650,
 			},
 		}
 		custService := &mockProfileService{profile: defaultProfile}
@@ -343,7 +348,7 @@ func TestService_ApproveApplication(t *testing.T) {
 		service.now = func() time.Time { return mockTime }
 
 		ctx := logger.WithCorrelationID(context.Background(), "corr-manual-456")
-		err := service.ApproveApplication(ctx, "app-1", ApproveApplicationRequest{
+		app, err := service.ApproveApplication(ctx, "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
 			CreditLimitApproved: 10_000,
 			Reason:              "Looks good",
@@ -352,7 +357,30 @@ func TestService_ApproveApplication(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
-
+		if app.Status != StatusApproved {
+			t.Fatalf("expected StatusApproved, got %s", app.Status)
+		}
+		if app.ApprovedCreditLimit != 10_000 {
+			t.Fatalf("expected ApprovedCreditLimit 10000, got %d", app.ApprovedCreditLimit)
+		}
+		if app.Score != 650 {
+			t.Fatalf("expected Score 650, got %d", app.Score)
+		}
+		if app.DecisionType != DecisionTypeManual {
+			t.Fatalf("expected DecisionTypeManual, got %s", app.DecisionType)
+		}
+		if app.DecisionBy != "officer-1" {
+			t.Fatalf("expected DecisionBy officer-1, got %s", app.DecisionBy)
+		}
+		if app.DecisionReason != "Looks good" {
+			t.Fatalf("expected DecisionReason 'Looks good', got %s", app.DecisionReason)
+		}
+		if app.DecisionAt == nil || !app.DecisionAt.Equal(mockTime) {
+			t.Fatalf("expected DecisionAt %v, got %v", mockTime, app.DecisionAt)
+		}
+		if !repo.approvedAt.Equal(mockTime) {
+			t.Fatalf("expected repo approvedAt %v, got %v", mockTime, repo.approvedAt)
+		}
 	})
 
 	t.Run("exceeds requested limit", func(t *testing.T) {
@@ -366,7 +394,7 @@ func TestService_ApproveApplication(t *testing.T) {
 		}
 		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
 
-		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+		_, err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
 			CreditLimitApproved: 20_000, // Exceeds 15k
 			Reason:              "Looks good",
@@ -389,7 +417,7 @@ func TestService_ApproveApplication(t *testing.T) {
 		custService := &mockProfileService{profile: defaultProfile} // Income is 10k -> max is 30k
 		service := NewService(repo, &mockRuleService{}, custService)
 
-		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+		_, err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
 			CreditLimitApproved: 40_000, // Exceeds 30k
 			Reason:              "Looks good",
@@ -410,7 +438,7 @@ func TestService_ApproveApplication(t *testing.T) {
 		}
 		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
 
-		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+		_, err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
 			CreditLimitApproved: 10_000,
 			Reason:              "Looks good",
@@ -427,7 +455,7 @@ func TestService_ApproveApplication(t *testing.T) {
 		}
 		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
 
-		err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
+		_, err := service.ApproveApplication(context.Background(), "app-1", ApproveApplicationRequest{
 			CustomerID:          "cust-1",
 			CreditLimitApproved: 10_000,
 			Reason:              "Looks good",
@@ -440,23 +468,48 @@ func TestService_ApproveApplication(t *testing.T) {
 }
 
 func TestService_RejectApplication(t *testing.T) {
+	mockTime := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
+
 	t.Run("success", func(t *testing.T) {
 		repo := &mockServiceRepository{
 			app: &CardApplication{
 				ID:         "app-1",
 				CustomerID: "cust-1",
 				Status:     StatusUnderReview,
+				Score:      450,
 			},
 		}
 		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
+		service.now = func() time.Time { return mockTime }
 
-		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
+		app, err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
 			CustomerID: "cust-1",
 			Reason:     "DTI high",
 		}, "officer-1")
 
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
+		}
+		if app.Status != StatusRejected {
+			t.Fatalf("expected StatusRejected, got %s", app.Status)
+		}
+		if app.Score != 450 {
+			t.Fatalf("expected Score 450, got %d", app.Score)
+		}
+		if app.DecisionType != DecisionTypeManual {
+			t.Fatalf("expected DecisionTypeManual, got %s", app.DecisionType)
+		}
+		if app.DecisionBy != "officer-1" {
+			t.Fatalf("expected DecisionBy officer-1, got %s", app.DecisionBy)
+		}
+		if app.DecisionReason != "DTI high" {
+			t.Fatalf("expected DecisionReason 'DTI high', got %s", app.DecisionReason)
+		}
+		if app.DecisionAt == nil || !app.DecisionAt.Equal(mockTime) {
+			t.Fatalf("expected DecisionAt %v, got %v", mockTime, app.DecisionAt)
+		}
+		if !repo.rejectedAt.Equal(mockTime) {
+			t.Fatalf("expected repo rejectedAt %v, got %v", mockTime, repo.rejectedAt)
 		}
 	})
 
@@ -466,7 +519,7 @@ func TestService_RejectApplication(t *testing.T) {
 		}
 		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
 
-		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
+		_, err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
 			CustomerID: "cust-1",
 			Reason:     "DTI high",
 		}, "officer-1")
@@ -486,7 +539,7 @@ func TestService_RejectApplication(t *testing.T) {
 		}
 		service := NewService(repo, &mockRuleService{}, &mockProfileService{})
 
-		err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
+		_, err := service.RejectApplication(context.Background(), "app-1", RejectApplicationRequest{
 			CustomerID: "cust-1",
 			Reason:     "DTI high",
 		}, "officer-1")
