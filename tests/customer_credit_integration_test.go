@@ -114,31 +114,11 @@ func TestEnvironmentContract(t *testing.T) {
 	}
 }
 
-func TestCloudMapServiceContract(t *testing.T) {
+func TestCloudMapServiceIsOwnedBySharedInfrastructure(t *testing.T) {
 	root := loadServiceTemplate(t)
 	services := resourcesOfType(t, root, "AWS::ServiceDiscovery::Service")
-	if len(services) != 1 {
-		t.Fatalf("Cloud Map service count = %d, want 1", len(services))
-	}
-	serviceNode, ok := services["CustomerCreditDiscoveryService"]
-	if !ok {
-		t.Fatalf("missing CustomerCreditDiscoveryService")
-	}
-
-	props := properties(t, serviceNode)
-	assertScalar(t, requireMappingValue(t, props, "Name"), "!Sub", "${AppName}-${EnvironmentName}")
-	assertImport(t, requireMappingValue(t, props, "NamespaceId"), "fincard-service-discovery-namespace-id-${EnvironmentName}")
-
-	dnsConfig := requireMappingValue(t, props, "DnsConfig")
-	assertScalar(t, requireMappingValue(t, dnsConfig, "RoutingPolicy"), "!!str", "MULTIVALUE")
-	dnsRecords := requireSequence(t, requireMappingValue(t, dnsConfig, "DnsRecords"), 1)
-	assertScalar(t, requireMappingValue(t, dnsRecords[0], "Type"), "!!str", "SRV")
-	assertScalar(t, requireMappingValue(t, dnsRecords[0], "TTL"), "!!int", "60")
-
-	health := requireMappingValue(t, props, "HealthCheckCustomConfig")
-	assertScalar(t, requireMappingValue(t, health, "FailureThreshold"), "!!int", "1")
-	if mappingValue(props, "HealthCheckConfig") != nil {
-		t.Error("private Cloud Map service must not define public Route 53 HealthCheckConfig")
+	if len(services) != 0 {
+		t.Fatalf("Cloud Map service count = %d, want 0 because shared infrastructure owns it", len(services))
 	}
 }
 
@@ -149,9 +129,11 @@ func TestECSServiceRegistryAndSharedNetworkImports(t *testing.T) {
 
 	registries := requireSequence(t, requireMappingValue(t, serviceProps, "ServiceRegistries"), 1)
 	registry := registries[0]
-	assertScalar(t, requireMappingValue(t, registry, "RegistryArn"), "!GetAtt", "CustomerCreditDiscoveryService.Arn")
-	assertScalar(t, requireMappingValue(t, registry, "ContainerName"), "!Sub", "${AppName}-api")
-	assertScalar(t, requireMappingValue(t, registry, "ContainerPort"), "!!int", "8080")
+	assertImport(t, requireMappingValue(t, registry, "RegistryArn"), "fincard-customer-credit-cloudmap-service-arn-${EnvironmentName}")
+	assertScalar(t, requireMappingValue(t, registry, "Port"), "!!int", "8080")
+	if mappingValue(registry, "ContainerName") != nil || mappingValue(registry, "ContainerPort") != nil {
+		t.Error("SRV registration must use Port instead of a container name and port pair")
+	}
 
 	awsvpc := requireMappingValue(t, requireMappingValue(t, serviceProps, "NetworkConfiguration"), "AwsvpcConfiguration")
 	subnets := requireSequence(t, requireMappingValue(t, awsvpc, "Subnets"), 2)
@@ -200,7 +182,7 @@ func TestPrivateIntegrationContract(t *testing.T) {
 	assertImport(t, requireMappingValue(t, props, "ApiId"), "fincard-http-api-id-${EnvironmentName}")
 	assertScalar(t, requireMappingValue(t, props, "IntegrationType"), "!!str", "HTTP_PROXY")
 	assertScalar(t, requireMappingValue(t, props, "IntegrationMethod"), "!!str", "ANY")
-	assertScalar(t, requireMappingValue(t, props, "IntegrationUri"), "!GetAtt", "CustomerCreditDiscoveryService.Arn")
+	assertImport(t, requireMappingValue(t, props, "IntegrationUri"), "fincard-customer-credit-cloudmap-service-arn-${EnvironmentName}")
 	assertScalar(t, requireMappingValue(t, props, "ConnectionType"), "!!str", "VPC_LINK")
 	assertImport(t, requireMappingValue(t, props, "ConnectionId"), "fincard-vpc-link-id-${EnvironmentName}")
 	assertScalar(t, requireMappingValue(t, props, "PayloadFormatVersion"), "!!str", "1.0")

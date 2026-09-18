@@ -138,28 +138,7 @@ Resources:
         Fn::ImportValue: !Sub fincard-vpc-link-security-group-id-${EnvironmentName}
       Description: Allow the shared API Gateway VPC Link to reach customer-credit
 
-  # 5. Service-specific Cloud Map registration target
-  CustomerCreditDiscoveryService:
-    Type: AWS::ServiceDiscovery::Service
-    Properties:
-      Name: !Sub ${AppName}-${EnvironmentName}
-      Description: !Sub Service discovery for ${AppName} in ${EnvironmentName}
-      NamespaceId:
-        Fn::ImportValue: !Sub fincard-service-discovery-namespace-id-${EnvironmentName}
-      DnsConfig:
-        RoutingPolicy: MULTIVALUE
-        DnsRecords:
-          - Type: SRV
-            TTL: 60
-      HealthCheckCustomConfig:
-        FailureThreshold: 1
-      Tags:
-        - Key: AppName
-          Value: !Ref AppName
-        - Key: Environment
-          Value: !Ref EnvironmentName
-
-  # 6. Task Definition
+  # 5. Task Definition
   ECSTaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Properties:
@@ -201,7 +180,7 @@ Resources:
         - Key: Environment
           Value: !Ref EnvironmentName
 
-  # 7. ECS Service
+  # 6. ECS Service
   ECSService:
     Type: AWS::ECS::Service
     Properties:
@@ -221,16 +200,16 @@ Resources:
             - Fn::ImportValue: !Sub fincard-subnet1-id-${EnvironmentName}
             - Fn::ImportValue: !Sub fincard-subnet2-id-${EnvironmentName}
       ServiceRegistries:
-        - RegistryArn: !GetAtt CustomerCreditDiscoveryService.Arn
-          ContainerName: !Sub ${AppName}-api
-          ContainerPort: 8080
+        - RegistryArn:
+            Fn::ImportValue: !Sub fincard-customer-credit-cloudmap-service-arn-${EnvironmentName}
+          Port: 8080
       Tags:
         - Key: AppName
           Value: !Ref AppName
         - Key: Environment
           Value: !Ref EnvironmentName
 
-  # 8. ECS Auto Scaling Target
+  # 7. ECS Auto Scaling Target
   ECSAutoScalingTarget:
     Type: AWS::ApplicationAutoScaling::ScalableTarget
     DependsOn: ECSService
@@ -252,7 +231,7 @@ Resources:
             MinCapacity: 1
             MaxCapacity: 1
 
-  # 9. Private HTTP API integration through the shared VPC Link
+  # 8. Private HTTP API integration through the shared VPC Link
   CustomerCreditApiIntegration:
     Type: AWS::ApiGatewayV2::Integration
     Properties:
@@ -261,7 +240,8 @@ Resources:
       Description: !Sub Private integration for ${AppName} in ${EnvironmentName}
       IntegrationType: HTTP_PROXY
       IntegrationMethod: ANY
-      IntegrationUri: !GetAtt CustomerCreditDiscoveryService.Arn
+      IntegrationUri:
+        Fn::ImportValue: !Sub fincard-customer-credit-cloudmap-service-arn-${EnvironmentName}
       ConnectionType: VPC_LINK
       ConnectionId:
         Fn::ImportValue: !Sub fincard-vpc-link-id-${EnvironmentName}
@@ -273,7 +253,7 @@ Resources:
         "overwrite:header.X-User-Email": "$context.authorizer.claims.email"
         "overwrite:path": "$request.path"
 
-  # 10. Protected customer-credit routes on the shared HTTP API
+  # 9. Protected customer-credit routes on the shared HTTP API
   CustomersBaseRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
