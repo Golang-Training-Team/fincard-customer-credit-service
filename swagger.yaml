@@ -306,6 +306,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/UserID"
         - $ref: "#/components/parameters/CustomerRoles"
+        - $ref: "#/components/parameters/MockCreditScore"
       requestBody:
         required: true
         content:
@@ -520,6 +521,16 @@ components:
       required: true
       schema:
         type: string
+    MockCreditScore:
+      name: X-Mock-Credit-Score
+      in: header
+      required: false
+      description: Optional credit score (300-850) for testing auto-approval rules during development.
+      schema:
+        type: integer
+        minimum: 300
+        maximum: 850
+      example: 750
   responses:
     BadRequest:
       description: Invalid request payload or query parameter.
