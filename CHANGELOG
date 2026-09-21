@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.21.0] - 2026-09-18
+
+### Added
+
+- Integrated the customer-credit ECS service with the shared HTTP API through the FINCARD-71 VPC Link and Cloud Map namespace.
+- Added authenticated base and greedy routes for customers and card applications with trusted identity-header overwrites.
+- Added semantic CloudFormation tests and CI template validation.
+
+### Security
+
+- Restricted service ingress on port 8080 to the shared API Gateway VPC Link security group.
+
 ## [0.20.0] - 2026-09-17
 
 ### Added

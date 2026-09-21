@@ -1,4 +1,4 @@
-.PHONY: lint test build deploy deploy-ecr build-image push-image deploy-infra local-up local-down local-init local-db-init local-sqs-init local-eventbridge-init local-reset help
+.PHONY: lint test validate-cfn verify build deploy deploy-ecr build-image push-image deploy-infra local-up local-down local-init local-db-init local-sqs-init local-eventbridge-init local-reset help
 
 CONFIG ?= dev
 CI_IMAGE ?= fincard-ci-runner:1.25
@@ -50,6 +50,16 @@ test: ## Run Unit Tests
 	@mkdir -p dist
 	@$(DOCKER_RUN) $(CI_IMAGE) go test -v ./... -coverprofile=dist/coverage.out
 
+validate-cfn: ## Validate all CloudFormation templates
+	@echo "=== Validating CloudFormation Templates ==="
+	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/dynamodb.yaml
+	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/ecr.yaml
+	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/pipe.yaml
+	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/shared-data-dynamodb.yaml
+	@aws cloudformation validate-template --region "$(AWS_REGION)" --template-body file://cloudformation/service.yaml
+
+verify: lint test validate-cfn ## Run all local and infrastructure validation
+
 build: ## Build Application
 	@echo "=== Building Application ==="
 	@mkdir -p dist
@@ -92,6 +102,6 @@ deploy-infra: ## Deploy DynamoDB and ECS Service
 	aws cloudformation deploy --template-file cloudformation/service.yaml --stack-name "$(APP_NAME)-api-$(CONFIG)" \
 		--capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
 		--parameter-overrides AppName="$(APP_NAME)" EnvironmentName="$(CONFIG)" ImageUrl="$(IMAGE_URL)" \
-		AppConfigPath="config/$(CONFIG)/settings.cfg" VpcName="$(VPC_NAME)" PublicSubnet1="$(PUBLIC_SUBNET1)" PublicSubnet2="$(PUBLIC_SUBNET2)"
+		AppConfigPath="config/$(CONFIG)/settings.cfg"
 
 deploy: build-image push-image deploy-ecr deploy-infra
