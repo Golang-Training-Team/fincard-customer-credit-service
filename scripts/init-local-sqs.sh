@@ -40,7 +40,8 @@ echo "Queue ARN is: $QUEUE_ARN"
 
 # set-queue-attributes is declarative, so re-applying the redrive policy on every run.
 # awscli shorthand parser splits --attributes on commas, so pass policy via file://
-REDRIVE_POLICY_FILE="$(mktemp)"
+# Using a relative path in current workspace so both WSL and Windows aws.exe can access it.
+REDRIVE_POLICY_FILE=".tmp-redrive-policy.json"
 trap 'rm -f "$REDRIVE_POLICY_FILE"' EXIT
 
 cat <<EOF > "$REDRIVE_POLICY_FILE"
