@@ -5,7 +5,7 @@ export CONFIG="${CONFIG:-local}"
 source "config/settings.cfg"
 [ -f "config/local/settings.cfg" ] && source "config/local/settings.cfg"
 
-AWS_CMD="aws --endpoint-url ${AWS_ENDPOINT:-http://localhost:4566} --region${AWS_REGION:-ap-southeast-1}"
+AWS_CMD="aws --endpoint-url ${AWS_ENDPOINT:-http://localhost:4566} --region ${AWS_REGION:-ap-southeast-1}"
 QUEUE_NAME="card-application-events-queue"
 # Mirrors fincard-infra cloudformation/messaging.yaml: fincard-event-bus-dlq-${EnvironmentName}
 DLQ_NAME="fincard-event-bus-dlq-local"
