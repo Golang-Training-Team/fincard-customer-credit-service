@@ -5,7 +5,7 @@ export CONFIG="${CONFIG:-local}"
 source "config/settings.cfg"
 [ -f "config/local/settings.cfg" ] && source "config/local/settings.cfg"
 
-AWS_CMD="aws --endpoint-url ${AWS_ENDPOINT:-http://localhost:4566} --region ${AWS_REGION:-ap-southeast-1}"
+AWS_CMD="aws --endpoint-url ${AWS_ENDPOINT:-http://localhost:4566} --region${AWS_REGION:-ap-southeast-1}"
 QUEUE_NAME="card-application-events-queue"
 # Mirrors fincard-infra cloudformation/messaging.yaml: fincard-event-bus-dlq-${EnvironmentName}
 DLQ_NAME="fincard-event-bus-dlq-local"
@@ -38,12 +38,18 @@ fi
 QUEUE_ARN=$($AWS_CMD sqs get-queue-attributes --queue-url "$QUEUE_URL" --attribute-names QueueArn --query 'Attributes.QueueArn' --output text | tr -d '\r')
 echo "Queue ARN is: $QUEUE_ARN"
 
-# set-queue-attributes is declarative, so re-applying the redrive policy on every run
-REDRIVE_POLICY_VALUE=$(printf '{"deadLetterTargetArn":"%s","maxReceiveCount":"5"}' "$DLQ_ARN")
+# set-queue-attributes is declarative, so re-applying the redrive policy on every run.
+# awscli shorthand parser splits --attributes on commas, so pass policy via file://
+REDRIVE_POLICY_FILE="$(mktemp)"
+trap 'rm -f "$REDRIVE_POLICY_FILE"' EXIT
+
+cat <<EOF > "$REDRIVE_POLICY_FILE"
+{"RedrivePolicy": "{\"deadLetterTargetArn\":\"$DLQ_ARN\",\"maxReceiveCount\":\"5\"}"}
+EOF
 
 $AWS_CMD sqs set-queue-attributes \
     --queue-url "$QUEUE_URL" \
-    --attributes "RedrivePolicy='$REDRIVE_POLICY_VALUE'" >/dev/null
+    --attributes "file://$REDRIVE_POLICY_FILE" >/dev/null
 
 echo "Redrive policy on '$QUEUE_NAME' now targets '$DLQ_NAME'."
 
