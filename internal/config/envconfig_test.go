@@ -6,24 +6,61 @@ import (
 )
 
 func TestEnvConfigValidate(t *testing.T) {
-	if err := (EnvConfig{DynamoDBTable: "customers-table", DynamoDBSharedDataTable: "shared-table", DynamoDBOutboxTable: "outbox-table"}).Validate(); err != nil {
+	valid := EnvConfig{
+		DynamoDBTable: "customers-table", DynamoDBSharedDataTable: "shared-table",
+		DynamoDBOutboxTable: "outbox-table", EventBusName: "fincard-event-bus-dev",
+	}
+	if err := valid.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
 
-	err := (EnvConfig{}).Validate()
-	if err == nil || !strings.Contains(err.Error(), "DYNAMODB_TABLE") {
-		t.Fatalf("Validate() error = %v, want missing DYNAMODB_TABLE error", err)
+	missing := []struct {
+		name    string
+		config  EnvConfig
+		wantKey string
+	}{
+		{name: "all", config: EnvConfig{}, wantKey: "DYNAMODB_TABLE"},
+		{name: "shared data table", config: EnvConfig{DynamoDBTable: "customers-table"}, wantKey: "DYNAMODB_SHARED_DATA_TABLE"},
+		{name: "outbox table", config: EnvConfig{DynamoDBTable: "customers-table", DynamoDBSharedDataTable: "shared"}, wantKey: "DYNAMODB_OUTBOX_TABLE"},
+		{name: "event bus", config: EnvConfig{
+			DynamoDBTable: "customers-table", DynamoDBSharedDataTable: "shared", DynamoDBOutboxTable: "outbox",
+		}, wantKey: "EVENT_BUS_NAME"},
 	}
 
-	err2 := (EnvConfig{DynamoDBTable: "customers-table"}).Validate()
-	if err2 == nil || !strings.Contains(err2.Error(), "DYNAMODB_SHARED_DATA_TABLE") {
-		t.Fatalf("Validate() error = %v, want missing DYNAMODB_SHARED_DATA_TABLE error", err2)
+	for _, test := range missing {
+		t.Run(test.name, func(t *testing.T) {
+			err := test.config.Validate()
+			if err == nil || !strings.Contains(err.Error(), test.wantKey) {
+				t.Fatalf("Validate() error = %v, want missing %s error", err, test.wantKey)
+			}
+		})
 	}
+}
 
-	err3 := (EnvConfig{DynamoDBTable: "customers-table", DynamoDBSharedDataTable: "shared"}).Validate()
-	if err3 == nil || !strings.Contains(err3.Error(), "DYNAMODB_OUTBOX_TABLE") {
-		t.Fatalf("Validate() error = %v, want missing DYNAMODB_OUTBOX_TABLE error", err3)
-	}
+func TestLoadEnvConfigEventBusName(t *testing.T) {
+	t.Run("settings fallback", func(t *testing.T) {
+		t.Setenv("EVENT_BUS_NAME", "")
+		config := LoadEnvConfig(map[string]string{"EVENT_BUS_NAME": "fincard-event-bus-dev"})
+		if config.EventBusName != "fincard-event-bus-dev" {
+			t.Fatalf("EventBusName = %q, want fincard-event-bus-dev", config.EventBusName)
+		}
+	})
+
+	t.Run("environment override", func(t *testing.T) {
+		t.Setenv("EVENT_BUS_NAME", "fincard-event-bus-prod")
+		config := LoadEnvConfig(map[string]string{"EVENT_BUS_NAME": "fincard-event-bus-dev"})
+		if config.EventBusName != "fincard-event-bus-prod" {
+			t.Fatalf("EventBusName = %q, want fincard-event-bus-prod", config.EventBusName)
+		}
+	})
+
+	t.Run("missing", func(t *testing.T) {
+		t.Setenv("EVENT_BUS_NAME", "")
+		config := LoadEnvConfig(nil)
+		if config.EventBusName != "" {
+			t.Fatalf("EventBusName = %q, want empty", config.EventBusName)
+		}
+	})
 }
 
 func TestLoadEnvConfigDynamoDBTable(t *testing.T) {

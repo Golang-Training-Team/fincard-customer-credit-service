@@ -235,6 +235,64 @@ func TestProtectedRoutesContract(t *testing.T) {
 	}
 }
 
+func TestECSTaskRolePublishesToSharedEventBus(t *testing.T) {
+	root := loadServiceTemplate(t)
+
+	// The publish permission must stay on the task role the application code runs as,
+	// not the execution role, which only pulls the image and writes logs.
+	taskRolePolicies := requireSequence(
+		t, requireMappingValue(t, properties(t, resource(t, root, "ECSTaskRole")), "Policies"), 2)
+
+	var publishStatement *yaml.Node
+	for _, policy := range taskRolePolicies {
+		if assertPolicyName(t, policy, "EventBridgePublish") {
+			statements := requireSequence(
+				t, requireMappingValue(
+					t, requireMappingValue(t, policy, "PolicyDocument"), "Statement"), 1)
+			publishStatement = statements[0]
+			break
+		}
+	}
+	if publishStatement == nil {
+		t.Fatal("ECSTaskRole must carry the EventBridgePublish policy")
+	}
+
+	assertScalar(t, requireMappingValue(t, publishStatement, "Effect"), "!!str", "Allow")
+	actions := requireSequence(t, requireMappingValue(t, publishStatement, "Action"), 1)
+	assertScalar(t, actions[0], "!!str", "events:PutEvents")
+
+	// The resource must be the custom bus that fincard-infra exports, never the default bus.
+	resources := requireSequence(t, requireMappingValue(t, publishStatement, "Resource"), 1)
+	assertImport(t, resources[0], "fincard-event-bus-arn-${EnvironmentName}")
+}
+
+// assertPolicyName reports whether the policy node carries the wanted PolicyName.
+func assertPolicyName(t *testing.T, policy *yaml.Node, want string) bool {
+	t.Helper()
+
+	name := mappingValue(policy, "PolicyName")
+	if name == nil {
+		t.Fatalf("policy is missing the PolicyName key: %v", policy)
+	}
+	return name.Value == want
+}
+
+func TestECSTaskDefinitionReceivesEventBusName(t *testing.T) {
+	root := loadServiceTemplate(t)
+
+	taskProps := properties(t, resource(t, root, "ECSTaskDefinition"))
+	containers := requireSequence(t, requireMappingValue(t, taskProps, "ContainerDefinitions"), 1)
+	environment := requireSequence(t, requireMappingValue(t, containers[0], "Environment"), 6)
+
+	for _, entry := range environment {
+		if name := mappingValue(entry, "Name"); name != nil && name.Value == "EVENT_BUS_NAME" {
+			assertImport(t, requireMappingValue(t, entry, "Value"), "fincard-event-bus-name-${EnvironmentName}")
+			return
+		}
+	}
+	t.Fatal("ECSTaskDefinition must pass EVENT_BUS_NAME to the container")
+}
+
 func TestPreservesExistingECSResources(t *testing.T) {
 	root := loadServiceTemplate(t)
 	for _, logicalID := range []string{

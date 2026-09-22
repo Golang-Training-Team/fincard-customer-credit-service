@@ -107,7 +107,8 @@ Resources:
               - Effect: Allow
                 Action:
                   - events:PutEvents
-                Resource: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
+                Resource:
+                  - Fn::ImportValue: !Sub "fincard-event-bus-arn-${EnvironmentName}"
       Tags:
         - Key: AppName
           Value: !Ref AppName
@@ -168,6 +169,9 @@ Resources:
             - Name: DYNAMODB_OUTBOX_TABLE
               Value:
                 Fn::ImportValue: !Sub "${AppName}-outbox-table-name-${EnvironmentName}"
+            - Name: EVENT_BUS_NAME
+              Value:
+                Fn::ImportValue: !Sub "fincard-event-bus-name-${EnvironmentName}"
           LogConfiguration:
             LogDriver: awslogs
             Options:

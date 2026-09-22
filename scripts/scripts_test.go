@@ -77,6 +77,22 @@ func TestEventBridgeScriptUsesCustomEventBus(t *testing.T) {
 	}
 }
 
+// TestScriptsUseSpacedRegionArgument asserts every AWS command line separates --region
+// from its value with a space. A missing space makes awscli parse the flag and its value
+// as one token, which fails with an argument-parsing error.
+func TestScriptsUseSpacedRegionArgument(t *testing.T) {
+	for _, name := range []string{"init-local-db.sh", "init-local-sqs.sh", "init-local-eventbridge.sh"} {
+		script := readScript(t, name)
+
+		if !strings.Contains(script, "--region ") {
+			t.Errorf("%s must pass '--region <value>' with a separating space", name)
+		}
+		if strings.Contains(script, "--region${") || strings.Contains(script, "--region$") {
+			t.Errorf("%s joins --region to its value without a space", name)
+		}
+	}
+}
+
 // TestScriptsAreIdempotent asserts every resource creation is guarded by an existence
 // check so repeated runs exit 0 instead of failing.
 func TestScriptsAreIdempotent(t *testing.T) {

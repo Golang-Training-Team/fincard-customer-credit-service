@@ -29,9 +29,11 @@ func (client *stubEventBridgeClient) PutEvents(
 	return client.out, client.err
 }
 
+const testEventBusName = "fincard-event-bus-test"
+
 func TestEventBridgePublisherPublishesCustomerRegisteredEnvelopeAndDetail(t *testing.T) {
 	client := &stubEventBridgeClient{out: &eventbridge.PutEventsOutput{}}
-	publisher := NewEventBridgePublisher(client)
+	publisher := NewEventBridgePublisher(client, testEventBusName)
 	event := publisherTestEvent()
 
 	if err := publisher.PublishCustomerRegistered(context.Background(), event); err != nil {
@@ -44,10 +46,18 @@ func TestEventBridgePublisherPublishesCustomerRegisteredEnvelopeAndDetail(t *tes
 		t.Fatalf("PutEvents input = %#v, want one entry", client.input)
 	}
 	entry := client.input.Entries[0]
-	if aws.ToString(entry.EventBusName) != customerEventBusName ||
-		aws.ToString(entry.Source) != customerEventSource ||
-		aws.ToString(entry.DetailType) != customerRegisteredDetailType {
-		t.Fatalf("unexpected EventBridge envelope: %#v", entry)
+	if aws.ToString(entry.EventBusName) != testEventBusName {
+		t.Fatalf("EventBusName = %q, want %q", aws.ToString(entry.EventBusName), testEventBusName)
+	}
+	if aws.ToString(entry.Source) != customerEventSource {
+		t.Fatalf("Source = %q, want %q", aws.ToString(entry.Source), customerEventSource)
+	}
+	if aws.ToString(entry.Source) != "fincard.customer-credit" {
+		t.Fatalf("Source = %q, want the standardized domain value %q",
+			aws.ToString(entry.Source), "fincard.customer-credit")
+	}
+	if aws.ToString(entry.DetailType) != customerRegisteredDetailType {
+		t.Fatalf("DetailType = %q, want %q", aws.ToString(entry.DetailType), customerRegisteredDetailType)
 	}
 
 	var detail map[string]any
@@ -58,7 +68,7 @@ func TestEventBridgePublisherPublishesCustomerRegisteredEnvelopeAndDetail(t *tes
 		"metadata": map[string]any{
 			"event_id": event.Metadata.EventID, "correlation_id": event.Metadata.CorrelationID,
 			"timestamp": "2026-09-03T02:30:00Z", "version": "1.0",
-			"source_service": "fincard-customer-credit-service",
+			"source_service": "fincard.customer-credit",
 		},
 		"data": map[string]any{
 			"customer_id": event.Data.CustomerID, "full_name": event.Data.FullName,
@@ -90,7 +100,8 @@ func TestEventBridgePublisherHandlesPublicationFailures(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			client := &stubEventBridgeClient{out: test.out, err: test.err}
-			err := NewEventBridgePublisher(client).PublishCustomerRegistered(context.Background(), publisherTestEvent())
+			publisher := NewEventBridgePublisher(client, testEventBusName)
+			err := publisher.PublishCustomerRegistered(context.Background(), publisherTestEvent())
 			if err == nil {
 				t.Fatal("PublishCustomerRegistered() error = nil, want publication failure")
 			}
@@ -100,6 +111,9 @@ func TestEventBridgePublisherHandlesPublicationFailures(t *testing.T) {
 			if client.calls != 1 {
 				t.Fatalf("PutEvents calls = %d, want 1", client.calls)
 			}
+			if busName := aws.ToString(client.input.Entries[0].EventBusName); busName != testEventBusName {
+				t.Fatalf("EventBusName = %q, want %q even on failure", busName, testEventBusName)
+			}
 		})
 	}
 }
@@ -107,7 +121,7 @@ func TestEventBridgePublisherHandlesPublicationFailures(t *testing.T) {
 func TestEventBridgePublisherFailureErrorExcludesSensitiveEventData(t *testing.T) {
 	client := &stubEventBridgeClient{err: errors.New("service unavailable")}
 	event := publisherTestEvent()
-	err := NewEventBridgePublisher(client).PublishCustomerRegistered(context.Background(), event)
+	err := NewEventBridgePublisher(client, testEventBusName).PublishCustomerRegistered(context.Background(), event)
 	if err == nil {
 		t.Fatal("PublishCustomerRegistered() error = nil, want publication failure")
 	}
@@ -125,6 +139,20 @@ func TestEventBridgePublisherFailureErrorExcludesSensitiveEventData(t *testing.T
 		if strings.Contains(errorText, sensitiveValue) {
 			t.Errorf("error contains sensitive value %q: %s", sensitiveValue, errorText)
 		}
+	}
+}
+
+func TestEventBridgePublisherRejectsEmptyEventBusName(t *testing.T) {
+	client := &stubEventBridgeClient{out: &eventbridge.PutEventsOutput{}}
+	publisher := NewEventBridgePublisher(client, "")
+
+	err := publisher.PublishCustomerRegistered(context.Background(), publisherTestEvent())
+	if err == nil {
+		t.Fatal("PublishCustomerRegistered() error = nil, want failure for empty bus name")
+	}
+	if client.calls != 0 {
+		t.Fatalf("PutEvents calls = %d, want 0 because the bus name must be rejected first",
+			client.calls)
 	}
 }
 

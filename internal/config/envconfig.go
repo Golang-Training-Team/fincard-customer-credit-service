@@ -14,6 +14,7 @@ type EnvConfig struct {
 	DynamoDBTable           string
 	DynamoDBSharedDataTable string
 	DynamoDBOutboxTable     string
+	EventBusName            string
 }
 
 // Validate checks that all required environment configuration values are set.
@@ -26,6 +27,9 @@ func (c EnvConfig) Validate() error {
 	}
 	if c.DynamoDBOutboxTable == "" {
 		return fmt.Errorf("DYNAMODB_OUTBOX_TABLE is required")
+	}
+	if c.EventBusName == "" {
+		return fmt.Errorf("EVENT_BUS_NAME is required")
 	}
 	return nil
 }
@@ -53,6 +57,7 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 	dynamoTable := getEnv("DYNAMODB_TABLE", cfg["DYNAMODB_TABLE"])
 	dynamoSharedDataTable := getEnv("DYNAMODB_SHARED_DATA_TABLE", cfg["DYNAMODB_SHARED_DATA_TABLE"])
 	dynamoOutboxTable := getEnv("DYNAMODB_OUTBOX_TABLE", cfg["DYNAMODB_OUTBOX_TABLE"])
+	eventBusName := getEnv("EVENT_BUS_NAME", cfg["EVENT_BUS_NAME"])
 
 	return EnvConfig{
 		Env:                     env,
@@ -62,6 +67,7 @@ func LoadEnvConfig(cfg map[string]string) EnvConfig {
 		DynamoDBTable:           dynamoTable,
 		DynamoDBSharedDataTable: dynamoSharedDataTable,
 		DynamoDBOutboxTable:     dynamoOutboxTable,
+		EventBusName:            eventBusName,
 	}
 }
 

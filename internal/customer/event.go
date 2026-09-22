@@ -6,8 +6,7 @@ import (
 )
 
 const (
-	customerEventBusName         = "default"
-	customerEventSource          = "fincard-customer-credit-service"
+	customerEventSource          = "fincard.customer-credit"
 	customerRegisteredDetailType = "CustomerRegistered"
 	customerRegisteredVersion    = "1.0"
 )
