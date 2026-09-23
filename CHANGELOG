@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.22.0] - 2026-09-23
+
+### Added
+
+- Added `Status` field and status constants (`StatusPending`, `StatusApproved`, `StatusRejected`) to `customer.Profile` entity.
+- Added validation to ensure customer profile status is `APPROVED` before creating a card application.
+
 ## [0.21.0] - 2026-09-18
 
 ### Added

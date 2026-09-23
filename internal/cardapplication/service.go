@@ -82,6 +82,10 @@ func (s *service) CreateCardApplication(
 		return CardApplication{}, err
 	}
 
+	if profile.Status != customer.StatusApproved {
+		return CardApplication{}, apperrors.Conflict("Customer profile is not approved")
+	}
+
 	dateOfBirth, err := time.Parse(time.DateOnly, profile.DateOfBirth)
 	if err != nil {
 		return CardApplication{}, err

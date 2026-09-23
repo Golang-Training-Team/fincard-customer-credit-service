@@ -9,6 +9,7 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
+	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -92,6 +93,7 @@ func TestService_CreateCardApplication(t *testing.T) {
 	defaultProfile := customer.Profile{
 		DateOfBirth:   "2005-08-28", // age 21 at 2026-08-28
 		MonthlyIncome: 4_000_000,
+		Status:        customer.StatusApproved,
 	}
 
 	t.Run("auto approved", func(t *testing.T) {
@@ -233,6 +235,50 @@ func TestService_CreateCardApplication(t *testing.T) {
 		_, err := service.CreateCardApplication(context.Background(), "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
 		if !errors.Is(err, expectedErr) {
 			t.Errorf("Expected error %v, got %v", expectedErr, err)
+		}
+	})
+
+	t.Run("fails when customer profile is not approved", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		ruleService := &mockRuleService{rule: defaultRule}
+		unapprovedProfile := customer.Profile{
+			DateOfBirth:   "2005-08-28",
+			MonthlyIncome: 4_000_000,
+			Status:        customer.StatusPending,
+		}
+		custService := &mockProfileService{profile: unapprovedProfile}
+		service := NewService(repo, ruleService, custService)
+		service.now = func() time.Time { return mockTime }
+
+		_, err := service.CreateCardApplication(context.Background(), "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
+		if err == nil {
+			t.Fatal("Expected error when customer profile is not approved, got nil")
+		}
+		var apiErr *apperrors.ErrorResponse
+		if !errors.As(err, &apiErr) || apiErr.HTTPStatus != 409 {
+			t.Errorf("Expected 409 Conflict error, got %v", err)
+		}
+	})
+
+	t.Run("fails when customer profile status is empty", func(t *testing.T) {
+		repo := &mockServiceRepository{}
+		ruleService := &mockRuleService{rule: defaultRule}
+		emptyStatusProfile := customer.Profile{
+			DateOfBirth:   "2005-08-28",
+			MonthlyIncome: 4_000_000,
+			Status:        "",
+		}
+		custService := &mockProfileService{profile: emptyStatusProfile}
+		service := NewService(repo, ruleService, custService)
+		service.now = func() time.Time { return mockTime }
+
+		_, err := service.CreateCardApplication(context.Background(), "cust-1", CardApplicationRequest{CreditLimitRequested: 50_000_000})
+		if err == nil {
+			t.Fatal("Expected error when customer profile status is empty, got nil")
+		}
+		var apiErr *apperrors.ErrorResponse
+		if !errors.As(err, &apiErr) || apiErr.HTTPStatus != 409 {
+			t.Errorf("Expected 409 Conflict error, got %v", err)
 		}
 	})
 }
