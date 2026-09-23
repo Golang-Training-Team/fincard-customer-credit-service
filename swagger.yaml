@@ -200,9 +200,6 @@ paths:
       description: Creates the authenticated customer's profile. The customer ID is taken only from gateway identity context.
       parameters:
         - $ref: "#/components/parameters/CorrelationID"
-        - $ref: "#/components/parameters/RequestSource"
-        - $ref: "#/components/parameters/UserID"
-        - $ref: "#/components/parameters/CustomerRoles"
       requestBody:
         required: true
         content:
@@ -266,9 +263,6 @@ paths:
       description: Returns the profile whose customer ID is taken exclusively from the authenticated gateway identity context.
       parameters:
         - $ref: "#/components/parameters/CorrelationID"
-        - $ref: "#/components/parameters/RequestSource"
-        - $ref: "#/components/parameters/UserID"
-        - $ref: "#/components/parameters/CustomerRoles"
       responses:
         "200":
           description: Authenticated customer profile retrieved.
@@ -304,8 +298,7 @@ paths:
       summary: Submit a card application
       description: Submits a new card application for the authenticated customer. Evaluates auto-approval rules based on the customer's score, age, and income.
       parameters:
-        - $ref: "#/components/parameters/UserID"
-        - $ref: "#/components/parameters/CustomerRoles"
+        - $ref: "#/components/parameters/CorrelationID"
         - $ref: "#/components/parameters/MockCreditScore"
       requestBody:
         required: true
@@ -344,9 +337,6 @@ paths:
       description: Returns card applications submitted by the authenticated customer with pagination support.
       parameters:
         - $ref: "#/components/parameters/CorrelationID"
-        - $ref: "#/components/parameters/RequestSource"
-        - $ref: "#/components/parameters/UserID"
-        - $ref: "#/components/parameters/CustomerRoles"
         - name: limit
           in: query
           required: false
@@ -386,8 +376,7 @@ paths:
       description: Approves a card application in UNDER_REVIEW status after manual review by a credit officer.
       parameters:
         - $ref: "#/components/parameters/ApplicationID"
-        - $ref: "#/components/parameters/UserID"
-        - $ref: "#/components/parameters/CreditOfficerRoles"
+        - $ref: "#/components/parameters/CorrelationID"
       requestBody:
         required: true
         content:
@@ -432,8 +421,7 @@ paths:
       description: Rejects a card application in UNDER_REVIEW status after manual review by a credit officer.
       parameters:
         - $ref: "#/components/parameters/ApplicationID"
-        - $ref: "#/components/parameters/UserID"
-        - $ref: "#/components/parameters/CreditOfficerRoles"
+        - $ref: "#/components/parameters/CorrelationID"
       requestBody:
         required: true
         content:
@@ -485,36 +473,6 @@ components:
       description: Request correlation identifier. The service generates one when omitted.
       schema:
         type: string
-        format: uuid
-    RequestSource:
-      name: X-Request-Source
-      in: header
-      required: false
-      schema:
-        type: string
-      example: fincard-api-gateway
-    UserID:
-      name: X-User-Id
-      in: header
-      required: true
-      description: Authenticated identity supplied by API Gateway.
-      schema:
-        type: string
-      example: usr_abc123xyz
-    CustomerRoles:
-      name: X-User-Roles
-      in: header
-      required: true
-      schema:
-        type: string
-      example: customer
-    CreditOfficerRoles:
-      name: X-User-Roles
-      in: header
-      required: true
-      schema:
-        type: string
-      example: credit_officer
     ApplicationID:
       name: id
       in: path
