@@ -255,8 +255,8 @@ func TestService_CreateCardApplication(t *testing.T) {
 			t.Fatal("Expected error when customer profile is not approved, got nil")
 		}
 		var apiErr *apperrors.ErrorResponse
-		if !errors.As(err, &apiErr) || apiErr.HTTPStatus != 409 {
-			t.Errorf("Expected 409 Conflict error, got %v", err)
+		if !errors.As(err, &apiErr) || apiErr.HTTPStatus != 409 || apiErr.Message != "Customer KYC verification is not approved" {
+			t.Errorf("Expected 409 Conflict error with KYC message, got %v", err)
 		}
 	})
 

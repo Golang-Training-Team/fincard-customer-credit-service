@@ -331,11 +331,14 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
-          description: Customer profile is not approved.
+          description: Customer KYC verification is not approved.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+              example:
+                code: CONFLICT
+                message: Customer KYC verification is not approved
   /v1/card-applications/me:
     get:
       operationId: listSubmittedCardApplications

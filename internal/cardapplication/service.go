@@ -83,7 +83,7 @@ func (s *service) CreateCardApplication(
 	}
 
 	if profile.Status != customer.StatusApproved {
-		return CardApplication{}, apperrors.Conflict("Customer profile is not approved")
+		return CardApplication{}, apperrors.Conflict("Customer KYC verification is not approved")
 	}
 
 	dateOfBirth, err := time.Parse(time.DateOnly, profile.DateOfBirth)

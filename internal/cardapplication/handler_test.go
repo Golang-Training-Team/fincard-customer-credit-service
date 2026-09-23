@@ -229,7 +229,7 @@ func TestCreateCardApplication(t *testing.T) {
 
 	t.Run("customer_profile_not_approved", func(t *testing.T) {
 		handler := NewHandler(&mockSubmitter{
-			err: apperrors.Conflict("Customer profile is not approved"),
+			err: apperrors.Conflict("Customer KYC verification is not approved"),
 		})
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
@@ -248,6 +248,13 @@ func TestCreateCardApplication(t *testing.T) {
 
 		if w.Code != http.StatusConflict {
 			t.Errorf("Expected 409, got %d: %s", w.Code, w.Body.String())
+		}
+		var errResp apperrors.ErrorResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &errResp); err != nil {
+			t.Fatalf("Failed to unmarshal error response: %v", err)
+		}
+		if errResp.Message != "Customer KYC verification is not approved" {
+			t.Errorf("Expected message 'Customer KYC verification is not approved', got %q", errResp.Message)
 		}
 	})
 }
