@@ -66,6 +66,7 @@ fincard-customer-credit-service/
 | `GET`       | `/ready`  | Readiness probe — pings DynamoDB (3 s timeout) | N/A          | `200 {"status":"READY","database":"UP"}` | `503 {"status":"DOWN","database":"DOWN"}` |
 | `POST`      | `/v1/customers` | Register the authenticated customer's KYC profile | Customer KYC JSON | `201` customer creation response | `400`, `401`, `403`, `409`, `500` |
 | `GET`       | `/v1/customers/me` | Retrieve the authenticated customer's KYC profile | N/A | `200` customer profile response | `401`, `403`, `404`, `500` |
+| `POST`      | `/v1/customers/:id/update-status` | Approve or reject a pending customer profile as a credit officer | Status JSON | `200` updated customer profile | `400`, `401`, `403`, `404`, `409`, `500` |
 | `POST`      | `/v1/card-applications` | Submit a card application and evaluate auto scoring | Card application JSON | `201` card application response | `400`, `401`, `403`, `500` |
 | `GET`       | `/v1/card-applications/me` | List submitted card applications for authenticated customer | N/A | `200` array of card applications | `401`, `403`, `500` |
 
@@ -174,6 +175,7 @@ curl -X POST http://localhost:8080/v1/customers \
   "customer_id": "usr_abc123xyz",
   "full_name": "Nguyen Van A",
   "national_id": "012345678901",
+  "status": "PENDING",
   "created_at": "2026-08-17T08:00:00Z"
 }
 ```
@@ -195,9 +197,22 @@ curl -X GET http://localhost:8080/v1/customers/me \
   "phone_number": "+84901234567",
   "national_id": "012345678901",
   "date_of_birth": "1995-01-01",
-  "monthly_income": 15000000
+  "monthly_income": 15000000,
+  "status": "PENDING"
 }
 ```
+
+### Review a Customer Profile
+
+```bash
+curl -X POST http://localhost:8080/v1/customers/usr_abc123xyz/update-status \
+  -H "Content-Type: application/json" \
+  -H "X-User-Id: officer-1" \
+  -H "X-User-Roles: credit_officer" \
+  -d '{"status":"APPROVED"}'
+```
+
+Only a pending profile can be reviewed. A repeated or concurrent review returns `409 Conflict`.
 
 ### 1. Health Check (Liveness)
 

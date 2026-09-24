@@ -82,6 +82,22 @@ func (repository *inMemoryProfileRepository) GetProfileByCustomerID(_ context.Co
 	return profile, nil
 }
 
+func (repository *inMemoryProfileRepository) UpdateProfileStatus(
+	_ context.Context, customerID string, status ProfileStatus, updatedAt time.Time,
+) (Profile, error) {
+	profile, exists := repository.profiles[customerID]
+	if !exists {
+		return Profile{}, apperrors.NotFound("Customer profile not found")
+	}
+	if profile.Status != ProfileStatusPending {
+		return Profile{}, apperrors.Conflict("Customer profile has already been reviewed")
+	}
+	profile.Status = status
+	profile.UpdatedAt = updatedAt
+	repository.profiles[customerID] = profile
+	return profile, nil
+}
+
 func repositoryTestProfile(customerID string) Profile {
 	return Profile{
 		CustomerID:    customerID,
@@ -90,14 +106,27 @@ func repositoryTestProfile(customerID string) Profile {
 		NationalID:    "012345678901",
 		DateOfBirth:   "1995-01-01",
 		MonthlyIncome: 15_000_000,
+		Status:        ProfileStatusPending,
 		CreatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 		UpdatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 	}
 }
 
 type mockDynamoDBClient struct {
-	putItem func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error)
-	getItem func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error)
+	putItem    func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error)
+	getItem    func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error)
+	updateItem func(context.Context, *dynamodb.UpdateItemInput) (*dynamodb.UpdateItemOutput, error)
+}
+
+func (client *mockDynamoDBClient) UpdateItem(
+	ctx context.Context,
+	input *dynamodb.UpdateItemInput,
+	_ ...func(*dynamodb.Options),
+) (*dynamodb.UpdateItemOutput, error) {
+	if client.updateItem == nil {
+		return &dynamodb.UpdateItemOutput{}, nil
+	}
+	return client.updateItem(ctx, input)
 }
 
 func (client *mockDynamoDBClient) PutItem(
@@ -306,8 +335,8 @@ func assertStoredProfileItem(t *testing.T, got map[string]dynamodbtypes.Attribut
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("PutItem item = %#v, want %#v", got, want)
 	}
-	if len(got) != 10 {
-		t.Errorf("PutItem wrote %d attributes, want exactly 10", len(got))
+	if len(got) != 11 {
+		t.Errorf("PutItem wrote %d attributes, want exactly 11", len(got))
 	}
 	if _, exists := got["GSI1PK"]; exists {
 		t.Error("PutItem item must not contain GSI1PK")
@@ -318,6 +347,7 @@ func assertStoredProfileItem(t *testing.T, got map[string]dynamodbtypes.Attribut
 
 	assertStringAttribute(t, got, "PK", customerProfilePartitionKey(profile.CustomerID))
 	assertStringAttribute(t, got, "SK", customerProfileSortKey)
+	assertStringAttribute(t, got, "Status", string(profile.Status))
 	assertStringAttribute(t, got, "CreatedAt", profile.CreatedAt.UTC().Format(time.RFC3339Nano))
 	assertStringAttribute(t, got, "UpdatedAt", profile.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	income, ok := got["MonthlyIncome"].(*dynamodbtypes.AttributeValueMemberN)

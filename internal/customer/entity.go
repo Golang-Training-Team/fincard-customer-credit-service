@@ -2,6 +2,24 @@ package customer
 
 import "time"
 
+// ProfileStatus represents the review state of a customer profile.
+type ProfileStatus string
+
+// Customer profile review statuses.
+const (
+	ProfileStatusPending  ProfileStatus = "PENDING"
+	ProfileStatusApproved ProfileStatus = "APPROVED"
+	ProfileStatusRejected ProfileStatus = "REJECTED"
+)
+
+func (status ProfileStatus) isReviewDecision() bool {
+	return status == ProfileStatusApproved || status == ProfileStatusRejected
+}
+
+func (status ProfileStatus) isValid() bool {
+	return status == ProfileStatusPending || status.isReviewDecision()
+}
+
 // Profile contains a customer's KYC and financial profile.
 type Profile struct {
 	CustomerID    string
@@ -10,6 +28,7 @@ type Profile struct {
 	NationalID    string
 	DateOfBirth   string
 	MonthlyIncome int64
+	Status        ProfileStatus
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }

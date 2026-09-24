@@ -19,7 +19,27 @@ type stubProfileRepository struct {
 	calls         int
 	getCalls      int
 	gotCustomerID string
+	updatedStatus ProfileStatus
+	updatedAt     time.Time
+	updateErr     error
+	updateCalls   int
 	operations    *[]string
+}
+
+func (repository *stubProfileRepository) UpdateProfileStatus(
+	_ context.Context, customerID string, status ProfileStatus, updatedAt time.Time,
+) (Profile, error) {
+	repository.updateCalls++
+	repository.gotCustomerID = customerID
+	repository.updatedStatus = status
+	repository.updatedAt = updatedAt
+	if repository.updateErr != nil {
+		return Profile{}, repository.updateErr
+	}
+	profile := repository.profile
+	profile.Status = status
+	profile.UpdatedAt = updatedAt
+	return profile, nil
 }
 
 func (repository *stubProfileRepository) CreateCustomerProfile(_ context.Context, profile Profile) error {
@@ -73,6 +93,7 @@ func TestServiceCreateProfile(t *testing.T) {
 	want := Profile{
 		CustomerID: input.CustomerID, FullName: input.FullName, PhoneNumber: input.PhoneNumber,
 		NationalID: input.NationalID, DateOfBirth: input.DateOfBirth, MonthlyIncome: input.MonthlyIncome,
+		Status:    ProfileStatusPending,
 		CreatedAt: wantTime.UTC(), UpdatedAt: wantTime.UTC(),
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -108,6 +129,79 @@ func TestServiceCreateProfile(t *testing.T) {
 	if !reflect.DeepEqual(publisher.event, wantEvent) {
 		t.Fatalf("published event = %#v, want %#v", publisher.event, wantEvent)
 	}
+}
+
+func TestServiceUpdateProfileStatus(t *testing.T) {
+	now := time.Date(2026, time.September, 23, 10, 0, 0, 0, time.UTC)
+	for _, status := range []ProfileStatus{ProfileStatusApproved, ProfileStatusRejected} {
+		t.Run(string(status), func(t *testing.T) {
+			profile := repositoryTestProfile("customer-1")
+			repository := &stubProfileRepository{profile: profile}
+			service := NewService(repository, &stubCustomerEventPublisher{})
+			service.now = func() time.Time { return now }
+
+			got, err := service.UpdateProfileStatus(context.Background(), profile.CustomerID, status)
+			if err != nil {
+				t.Fatalf("UpdateProfileStatus() error = %v", err)
+			}
+			if got.Status != status || got.UpdatedAt != now {
+				t.Fatalf("UpdateProfileStatus() = %#v", got)
+			}
+			if repository.getCalls != 1 || repository.updateCalls != 1 || repository.updatedStatus != status {
+				t.Fatalf("repository calls: get=%d update=%d status=%q", repository.getCalls, repository.updateCalls, repository.updatedStatus)
+			}
+		})
+	}
+}
+
+func TestServiceUpdateProfileStatusFailures(t *testing.T) {
+	t.Run("invalid status", func(t *testing.T) {
+		repository := &stubProfileRepository{}
+		_, err := NewService(repository, &stubCustomerEventPublisher{}).UpdateProfileStatus(
+			context.Background(), "customer-1", ProfileStatusPending,
+		)
+		var apiErr *apperrors.ErrorResponse
+		if !errors.As(err, &apiErr) || apiErr.StatusCode() != 400 || repository.getCalls != 0 {
+			t.Fatalf("error = %v, get calls = %d", err, repository.getCalls)
+		}
+	})
+
+	t.Run("unknown customer", func(t *testing.T) {
+		notFound := apperrors.NotFound("Customer profile not found")
+		repository := &stubProfileRepository{getErr: notFound}
+		_, err := NewService(repository, &stubCustomerEventPublisher{}).UpdateProfileStatus(
+			context.Background(), "missing", ProfileStatusApproved,
+		)
+		if !errors.Is(err, notFound) || repository.updateCalls != 0 {
+			t.Fatalf("error = %v, update calls = %d", err, repository.updateCalls)
+		}
+	})
+
+	for _, status := range []ProfileStatus{ProfileStatusApproved, ProfileStatusRejected} {
+		t.Run("already "+string(status), func(t *testing.T) {
+			profile := repositoryTestProfile("customer-1")
+			profile.Status = status
+			repository := &stubProfileRepository{profile: profile}
+			_, err := NewService(repository, &stubCustomerEventPublisher{}).UpdateProfileStatus(
+				context.Background(), profile.CustomerID, ProfileStatusApproved,
+			)
+			assertAPIError(t, err, apperrors.Conflict("Customer profile has already been reviewed"))
+			if repository.updateCalls != 0 {
+				t.Fatalf("update calls = %d, want 0", repository.updateCalls)
+			}
+		})
+	}
+
+	t.Run("concurrent review", func(t *testing.T) {
+		conflict := apperrors.Conflict("Customer profile has already been reviewed")
+		repository := &stubProfileRepository{profile: repositoryTestProfile("customer-1"), updateErr: conflict}
+		_, err := NewService(repository, &stubCustomerEventPublisher{}).UpdateProfileStatus(
+			context.Background(), "customer-1", ProfileStatusRejected,
+		)
+		if !errors.Is(err, conflict) {
+			t.Fatalf("error = %v, want %v", err, conflict)
+		}
+	})
 }
 
 func TestServiceCreateProfilePropagatesRepositoryErrors(t *testing.T) {

@@ -223,6 +223,7 @@ paths:
                 customer_id: usr_abc123xyz
                 full_name: Nguyen Van A
                 national_id: "012345678901"
+                status: PENDING
                 created_at: "2026-08-17T08:00:00Z"
         "400":
           description: Malformed JSON or field validation failure.
@@ -277,6 +278,7 @@ paths:
                 national_id: "012345678901"
                 date_of_birth: "1995-01-01"
                 monthly_income: 15000000
+                status: PENDING
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -290,6 +292,54 @@ paths:
               example:
                 code: NOT_FOUND
                 message: Customer profile not found
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/customers/{id}/update-status:
+    post:
+      operationId: updateCustomerProfileStatus
+      summary: Review a customer profile
+      description: Transitions a pending customer profile to APPROVED or REJECTED. Only credit officers may call this endpoint.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationID"
+        - name: id
+          in: path
+          required: true
+          description: Customer identifier.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileStatusRequest"
+            example:
+              status: APPROVED
+      responses:
+        "200":
+          description: Customer profile status updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetCustomerProfileResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Customer profile not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Customer profile has already been reviewed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           $ref: "#/components/responses/InternalError"
   /v1/card-applications:
@@ -568,6 +618,7 @@ components:
         - customer_id
         - full_name
         - national_id
+        - status
         - created_at
       properties:
         customer_id:
@@ -576,6 +627,8 @@ components:
           type: string
         national_id:
           type: string
+        status:
+          $ref: "#/components/schemas/ProfileStatus"
         created_at:
           type: string
           format: date-time
@@ -589,6 +642,7 @@ components:
         - national_id
         - date_of_birth
         - monthly_income
+        - status
       properties:
         customer_id:
           type: string
@@ -604,6 +658,20 @@ components:
         monthly_income:
           type: integer
           format: int64
+        status:
+          $ref: "#/components/schemas/ProfileStatus"
+    UpdateProfileStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [APPROVED, REJECTED]
+    ProfileStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
     ErrorResponse:
       type: object
       required:

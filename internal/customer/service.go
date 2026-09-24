@@ -25,6 +25,7 @@ type CreateProfileInput struct {
 type ProfileService interface {
 	CreateProfile(ctx context.Context, input CreateProfileInput) (Profile, error)
 	GetProfile(ctx context.Context, customerID string) (Profile, error)
+	UpdateProfileStatus(ctx context.Context, customerID string, status ProfileStatus) (Profile, error)
 }
 
 // Service implements customer profile use cases.
@@ -71,6 +72,7 @@ func (service *Service) CreateProfile(ctx context.Context, input CreateProfileIn
 		NationalID:    input.NationalID,
 		DateOfBirth:   input.DateOfBirth,
 		MonthlyIncome: input.MonthlyIncome,
+		Status:        ProfileStatusPending,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
@@ -112,4 +114,23 @@ func (service *Service) newRegisteredEvent(profile Profile, input CreateProfileI
 // GetProfile retrieves a customer profile by its authenticated customer ID.
 func (service *Service) GetProfile(ctx context.Context, customerID string) (Profile, error) {
 	return service.repository.GetProfileByCustomerID(ctx, customerID)
+}
+
+// UpdateProfileStatus reviews a pending customer profile.
+func (service *Service) UpdateProfileStatus(
+	ctx context.Context, customerID string, status ProfileStatus,
+) (Profile, error) {
+	if !status.isReviewDecision() {
+		return Profile{}, apperrors.BadRequest("Status must be APPROVED or REJECTED")
+	}
+
+	profile, err := service.repository.GetProfileByCustomerID(ctx, customerID)
+	if err != nil {
+		return Profile{}, err
+	}
+	if profile.Status != ProfileStatusPending {
+		return Profile{}, apperrors.Conflict("Customer profile has already been reviewed")
+	}
+
+	return service.repository.UpdateProfileStatus(ctx, customerID, status, service.now().UTC())
 }

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -16,6 +18,7 @@ import (
 type ProfileRepository interface {
 	CreateCustomerProfile(ctx context.Context, profile Profile) error
 	GetProfileByCustomerID(ctx context.Context, customerID string) (Profile, error)
+	UpdateProfileStatus(ctx context.Context, customerID string, status ProfileStatus, updatedAt time.Time) (Profile, error)
 }
 
 // DynamoDBClient contains the DynamoDB operations required by the profile repository.
@@ -26,6 +29,54 @@ type DynamoDBClient interface {
 	GetItem(
 		ctx context.Context, params *dynamodb.GetItemInput, optFns ...func(*dynamodb.Options),
 	) (*dynamodb.GetItemOutput, error)
+	UpdateItem(
+		ctx context.Context, params *dynamodb.UpdateItemInput, optFns ...func(*dynamodb.Options),
+	) (*dynamodb.UpdateItemOutput, error)
+}
+
+// UpdateProfileStatus atomically transitions a pending or legacy profile to a reviewed status.
+func (repository *DynamoDBProfileRepository) UpdateProfileStatus(
+	ctx context.Context, customerID string, status ProfileStatus, updatedAt time.Time,
+) (Profile, error) {
+	statusCondition := expression.Name("Status").Equal(expression.Value(string(ProfileStatusPending))).
+		Or(expression.AttributeNotExists(expression.Name("Status")))
+	condition := expression.AttributeExists(expression.Name("PK")).And(statusCondition)
+	update := expression.Set(expression.Name("Status"), expression.Value(string(status))).
+		Set(expression.Name("UpdatedAt"), expression.Value(updatedAt.UTC().Format(time.RFC3339Nano)))
+	expr, err := expression.NewBuilder().WithCondition(condition).WithUpdate(update).Build()
+	if err != nil {
+		return Profile{}, profilePersistenceError("update status", customerID, "build expression", err)
+	}
+
+	output, err := repository.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(repository.tableName),
+		Key: map[string]dynamodbtypes.AttributeValue{
+			"PK": &dynamodbtypes.AttributeValueMemberS{Value: customerProfilePartitionKey(customerID)},
+			"SK": &dynamodbtypes.AttributeValueMemberS{Value: customerProfileSortKey},
+		},
+		ConditionExpression:       expr.Condition(),
+		UpdateExpression:          expr.Update(),
+		ExpressionAttributeNames:  expr.Names(),
+		ExpressionAttributeValues: expr.Values(),
+		ReturnValues:              dynamodbtypes.ReturnValueAllNew,
+	})
+	if err != nil {
+		var conditionalCheckFailed *dynamodbtypes.ConditionalCheckFailedException
+		if errors.As(err, &conditionalCheckFailed) {
+			return Profile{}, apperrors.Conflict("Customer profile has already been reviewed")
+		}
+		return Profile{}, profilePersistenceError("update status", customerID, "update item", err)
+	}
+
+	var item customerProfileItem
+	if err := attributevalue.UnmarshalMap(output.Attributes, &item); err != nil {
+		return Profile{}, profilePersistenceError("update status", customerID, "unmarshal item", err)
+	}
+	profile, err := itemToProfile(item)
+	if err != nil {
+		return Profile{}, profilePersistenceError("update status", customerID, "map item", err)
+	}
+	return profile, nil
 }
 
 // DynamoDBProfileRepository stores customer profiles in a DynamoDB single table.
