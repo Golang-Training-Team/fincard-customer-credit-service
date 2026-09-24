@@ -18,6 +18,10 @@ const (
 	dlqName          = "fincard-event-bus-dlq-local"
 	defaultBusName   = `"default"`
 	eventBusVariable = `EVENT_BUS_NAME="` + eventBusName + `"`
+	// eventSource is the standardized domain source every event this service publishes
+	// carries, so the local rule must match it or no local event reaches the queue.
+	eventSource = "fincard.customer-credit"
+	ruleName    = "card-application-approved-rule"
 )
 
 // readScript loads a bootstrap script from this directory.
@@ -112,6 +116,26 @@ func TestEventBridgeScriptWiresTargetDLQ(t *testing.T) {
 	if !strings.Contains(script, `--targets "file://`) {
 		t.Errorf("%s must pass the target JSON to put-targets via file://, not as an inline "+
 			"--targets shorthand string", eventbusScript)
+	}
+}
+
+// TestEventBridgeScriptMatchesStandardizedEventSource asserts the local rule matches the
+// domain source the service actually publishes. The old service-name source silently
+// matched nothing once the outbox records were standardized.
+func TestEventBridgeScriptMatchesStandardizedEventSource(t *testing.T) {
+	script := readScript(t, eventbusScript)
+
+	pattern := `--event-pattern "{\"source\":[\"` + eventSource +
+		`\"],\"detail-type\":[\"CardApplicationApproved\"]}"`
+	if !strings.Contains(script, pattern) {
+		t.Errorf("%s must create rule %q with the pattern:\n%s", eventbusScript, ruleName, pattern)
+	}
+
+	oldPattern := strings.Replace(pattern, eventSource, "fincard-customer-credit-service", 1)
+	if strings.Contains(script, oldPattern) {
+		t.Errorf("%s must not keep matching the service-name source %q: that source publishes no "+
+			"events any more, so the rule would match nothing", eventbusScript,
+			"fincard-customer-credit-service")
 	}
 }
 

@@ -5,7 +5,9 @@ import (
 )
 
 const (
-	cardApplicationEventSource        = "fincard-customer-credit-service"
+	// cardApplicationEventSource is the standardized domain event source shared by every
+	// event this service publishes, including the outbox records drained by the pipe.
+	cardApplicationEventSource        = "fincard.customer-credit"
 	cardApplicationApprovedDetailType = "CardApplicationApproved"
 	cardApplicationApprovedVersion    = "1.0"
 )

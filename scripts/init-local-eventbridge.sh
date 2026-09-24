@@ -43,7 +43,7 @@ else
     echo "Creating EventBridge rule '$RULE_NAME' on bus '$EVENT_BUS_NAME'..."
     $AWS_CMD events put-rule \
         --name "$RULE_NAME" \
-        --event-pattern "{\"source\":[\"fincard-customer-credit-service\"],\"detail-type\":[\"CardApplicationApproved\"]}" \
+        --event-pattern "{\"source\":[\"fincard.customer-credit\"],\"detail-type\":[\"CardApplicationApproved\"]}" \
         --state ENABLED \
         --event-bus-name "$EVENT_BUS_NAME" >/dev/null
     echo "Rule '$RULE_NAME' created successfully."

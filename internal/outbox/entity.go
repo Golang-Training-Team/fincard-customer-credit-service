@@ -12,6 +12,11 @@ import (
 	"github.com/google/uuid"
 )
 
+// DefaultEventSource is the standardized domain event source for every outbox record this
+// service writes. The EventBridge pipe forwards Source.S verbatim, so a record written with
+// anything else would not match the "fincard.customer-credit" rule on the custom bus.
+const DefaultEventSource = "fincard.customer-credit"
+
 // Event represents an event to be published via the outbox pattern.
 type Event struct {
 	ID         string `dynamodbav:"PK"`
