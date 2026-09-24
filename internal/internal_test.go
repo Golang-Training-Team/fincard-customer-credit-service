@@ -81,7 +81,7 @@ func (creator *mockProfileCreator) GetProfile(_ context.Context, customerID stri
 }
 
 func (creator *mockProfileCreator) UpdateProfileStatus(
-	_ context.Context, customerID string, status customer.ProfileStatus,
+	_ context.Context, customerID string, status customer.ProfileStatus, _ string,
 ) (customer.Profile, error) {
 	creator.updateCalls++
 	return customer.Profile{

@@ -30,16 +30,18 @@ type stubProfileCreator struct {
 	getCalls      int
 	getCustomerID string
 	updateStatus  ProfileStatus
+	reviewedBy    string
 	updateErr     error
 	updateCalls   int
 }
 
 func (creator *stubProfileCreator) UpdateProfileStatus(
-	_ context.Context, customerID string, status ProfileStatus,
+	_ context.Context, customerID string, status ProfileStatus, reviewedBy string,
 ) (Profile, error) {
 	creator.updateCalls++
 	creator.getCustomerID = customerID
 	creator.updateStatus = status
+	creator.reviewedBy = reviewedBy
 	return creator.profile, creator.updateErr
 }
 

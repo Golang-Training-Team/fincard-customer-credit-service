@@ -70,7 +70,9 @@ func run() error {
 
 	// 5. Build application dependencies and router.
 	healthHandler := health.NewHandler(dbClient)
-	profileRepository := customer.NewDynamoDBProfileRepository(dbClient, envConfig.DynamoDBTable)
+	profileRepository := customer.NewDynamoDBProfileRepository(
+		dbClient, envConfig.DynamoDBTable, envConfig.DynamoDBOutboxTable,
+	)
 	eventPublisher := customer.NewEventBridgePublisher(eventBridgeClient)
 	profileService := customer.NewService(profileRepository, eventPublisher)
 	customerHandler := customer.NewHandler(profileService)

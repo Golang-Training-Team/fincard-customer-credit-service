@@ -214,6 +214,28 @@ curl -X POST http://localhost:8080/v1/customers/usr_abc123xyz/update-status \
 
 Only a pending profile can be reviewed. A repeated or concurrent review returns `409 Conflict`.
 
+Successful approval and rejection writes a `CustomerProfileReviewed` event to the transactional outbox in the same DynamoDB transaction as the profile status change. The event is delivered at least once, so consumers should deduplicate using `metadata.event_id`.
+
+```json
+{
+  "metadata": {
+    "event_id": "c4b8e21a-9f4a-4a8b-821b-6f8a3c202609",
+    "correlation_id": "772d6ea8-9bf9-4e9c-afd8-0724414b530b",
+    "timestamp": "2026-09-23T10:00:00Z",
+    "version": "1.0",
+    "source_service": "fincard-customer-credit-service"
+  },
+  "data": {
+    "customer_id": "usr_abc123xyz",
+    "status": "APPROVED",
+    "reviewed_by": "officer-1",
+    "reviewed_at": "2026-09-23T10:00:00Z"
+  }
+}
+```
+
+For local development, `customer-profile-reviewed-outbox-pipe` sends these events to `customer-profile-events-queue`. Card approval events continue to use `card-application-events-queue`.
+
 ### 1. Health Check (Liveness)
 
 ```bash

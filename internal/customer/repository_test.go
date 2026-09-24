@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
@@ -16,6 +17,7 @@ import (
 )
 
 const repositoryTestTableName = "customer-profiles-test"
+const repositoryTestOutboxTableName = "customer-outbox-test"
 
 func TestInMemoryProfileRepositoryContract(t *testing.T) {
 	testProfileRepositoryContract(t, func() ProfileRepository {
@@ -83,19 +85,19 @@ func (repository *inMemoryProfileRepository) GetProfileByCustomerID(_ context.Co
 }
 
 func (repository *inMemoryProfileRepository) UpdateProfileStatus(
-	_ context.Context, customerID string, status ProfileStatus, updatedAt time.Time,
-) (Profile, error) {
+	_ context.Context, customerID string, status ProfileStatus, updatedAt time.Time, _ *outbox.Event,
+) error {
 	profile, exists := repository.profiles[customerID]
 	if !exists {
-		return Profile{}, apperrors.NotFound("Customer profile not found")
+		return apperrors.NotFound("Customer profile not found")
 	}
 	if profile.Status != ProfileStatusPending {
-		return Profile{}, apperrors.Conflict("Customer profile has already been reviewed")
+		return apperrors.Conflict("Customer profile has already been reviewed")
 	}
 	profile.Status = status
 	profile.UpdatedAt = updatedAt
 	repository.profiles[customerID] = profile
-	return profile, nil
+	return nil
 }
 
 func repositoryTestProfile(customerID string) Profile {
@@ -113,9 +115,21 @@ func repositoryTestProfile(customerID string) Profile {
 }
 
 type mockDynamoDBClient struct {
-	putItem    func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error)
-	getItem    func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error)
-	updateItem func(context.Context, *dynamodb.UpdateItemInput) (*dynamodb.UpdateItemOutput, error)
+	putItem            func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error)
+	getItem            func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error)
+	updateItem         func(context.Context, *dynamodb.UpdateItemInput) (*dynamodb.UpdateItemOutput, error)
+	transactWriteItems func(context.Context, *dynamodb.TransactWriteItemsInput) (*dynamodb.TransactWriteItemsOutput, error)
+}
+
+func (client *mockDynamoDBClient) TransactWriteItems(
+	ctx context.Context,
+	input *dynamodb.TransactWriteItemsInput,
+	_ ...func(*dynamodb.Options),
+) (*dynamodb.TransactWriteItemsOutput, error) {
+	if client.transactWriteItems == nil {
+		return &dynamodb.TransactWriteItemsOutput{}, nil
+	}
+	return client.transactWriteItems(ctx, input)
 }
 
 func (client *mockDynamoDBClient) UpdateItem(
@@ -168,7 +182,7 @@ func TestDynamoDBProfileRepositoryCreate(t *testing.T) {
 		},
 	}
 
-	repository := NewDynamoDBProfileRepository(client, repositoryTestTableName)
+	repository := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName)
 	if err := repository.CreateCustomerProfile(ctx, profile); err != nil {
 		t.Fatalf("CreateCustomerProfile() unexpected error: %v", err)
 	}
@@ -193,7 +207,7 @@ func TestDynamoDBProfileRepositoryCreateTranslatesConditionalFailure(t *testing.
 		},
 	}
 
-	err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		CreateCustomerProfile(context.Background(), repositoryTestProfile("duplicate-customer"))
 
 	assertAPIError(t, err, apperrors.Conflict("Customer profile already exists"))
@@ -207,7 +221,7 @@ func TestDynamoDBProfileRepositoryCreateTranslatesPersistenceFailure(t *testing.
 		},
 	}
 
-	err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		CreateCustomerProfile(context.Background(), repositoryTestProfile("customer-1"))
 
 	assertWrappedPersistenceError(t, err, upstreamErr)
@@ -228,7 +242,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerID(t *testing.T) {
 		},
 	}
 
-	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		GetProfileByCustomerID(context.Background(), profile.CustomerID)
 	if err != nil {
 		t.Fatalf("GetProfileByCustomerID() unexpected error: %v", err)
@@ -247,7 +261,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerIDNotFound(t *testing.T) {
 		},
 	}
 
-	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		GetProfileByCustomerID(context.Background(), "missing-customer")
 
 	assertAPIError(t, err, apperrors.NotFound("Customer profile not found"))
@@ -264,7 +278,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerIDTranslatesClientFailure(
 		},
 	}
 
-	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		GetProfileByCustomerID(context.Background(), "customer-1")
 
 	assertWrappedPersistenceError(t, err, upstreamErr)
@@ -282,7 +296,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerIDRejectsInvalidAttributeT
 		},
 	}
 
-	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		GetProfileByCustomerID(context.Background(), "usr_abc123xyz")
 
 	assertUnexpectedPersistenceError(t, err)
@@ -314,7 +328,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerIDRejectsMalformedItem(t *
 				},
 			}
 
-			got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+			got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 				GetProfileByCustomerID(context.Background(), "usr_abc123xyz")
 
 			assertUnexpectedPersistenceError(t, err)

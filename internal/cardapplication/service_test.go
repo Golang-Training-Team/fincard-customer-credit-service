@@ -80,7 +80,7 @@ func (m *mockProfileService) GetProfile(_ context.Context, _ string) (customer.P
 }
 
 func (m *mockProfileService) UpdateProfileStatus(
-	_ context.Context, _ string, _ customer.ProfileStatus,
+	_ context.Context, _ string, _ customer.ProfileStatus, _ string,
 ) (customer.Profile, error) {
 	return customer.Profile{}, nil
 }

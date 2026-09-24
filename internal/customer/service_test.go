@@ -2,12 +2,16 @@ package customer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/google/uuid"
 )
 
@@ -24,22 +28,21 @@ type stubProfileRepository struct {
 	updateErr     error
 	updateCalls   int
 	operations    *[]string
+	outboxEvent   *outbox.Event
 }
 
 func (repository *stubProfileRepository) UpdateProfileStatus(
-	_ context.Context, customerID string, status ProfileStatus, updatedAt time.Time,
-) (Profile, error) {
+	_ context.Context, customerID string, status ProfileStatus, updatedAt time.Time, outboxEvent *outbox.Event,
+) error {
 	repository.updateCalls++
 	repository.gotCustomerID = customerID
 	repository.updatedStatus = status
 	repository.updatedAt = updatedAt
+	repository.outboxEvent = outboxEvent
 	if repository.updateErr != nil {
-		return Profile{}, repository.updateErr
+		return repository.updateErr
 	}
-	profile := repository.profile
-	profile.Status = status
-	profile.UpdatedAt = updatedAt
-	return profile, nil
+	return nil
 }
 
 func (repository *stubProfileRepository) CreateCustomerProfile(_ context.Context, profile Profile) error {
@@ -139,8 +142,10 @@ func TestServiceUpdateProfileStatus(t *testing.T) {
 			repository := &stubProfileRepository{profile: profile}
 			service := NewService(repository, &stubCustomerEventPublisher{})
 			service.now = func() time.Time { return now }
+			service.newEventID = func() string { return "review-event-id" }
+			ctx := logger.WithCorrelationID(context.Background(), "correlation-1")
 
-			got, err := service.UpdateProfileStatus(context.Background(), profile.CustomerID, status)
+			got, err := service.UpdateProfileStatus(ctx, profile.CustomerID, status, "officer-1")
 			if err != nil {
 				t.Fatalf("UpdateProfileStatus() error = %v", err)
 			}
@@ -150,7 +155,76 @@ func TestServiceUpdateProfileStatus(t *testing.T) {
 			if repository.getCalls != 1 || repository.updateCalls != 1 || repository.updatedStatus != status {
 				t.Fatalf("repository calls: get=%d update=%d status=%q", repository.getCalls, repository.updateCalls, repository.updatedStatus)
 			}
+			if repository.outboxEvent == nil || repository.outboxEvent.Source != customerEventSource ||
+				repository.outboxEvent.DetailType != customerProfileReviewedDetailType {
+				t.Fatalf("outbox event = %#v", repository.outboxEvent)
+			}
+
+			var event profileReviewedEvent
+			if err := json.Unmarshal([]byte(repository.outboxEvent.Payload), &event); err != nil {
+				t.Fatalf("unmarshal outbox payload: %v", err)
+			}
+			wantEvent := profileReviewedEvent{
+				Metadata: profileReviewedMetadata{
+					EventID: "review-event-id", CorrelationID: "correlation-1", Timestamp: now,
+					Version: customerProfileReviewedVersion, SourceService: customerEventSource,
+				},
+				Data: profileReviewedData{
+					CustomerID: profile.CustomerID, Status: status, ReviewedBy: "officer-1", ReviewedAt: now,
+				},
+			}
+			if !reflect.DeepEqual(event, wantEvent) {
+				t.Fatalf("review event = %#v, want %#v", event, wantEvent)
+			}
+			for _, sensitive := range []string{profile.FullName, profile.NationalID, profile.PhoneNumber} {
+				if strings.Contains(repository.outboxEvent.Payload, sensitive) {
+					t.Fatalf("outbox payload contains sensitive profile value %q", sensitive)
+				}
+			}
+			for _, key := range []string{
+				`"metadata"`, `"event_id"`, `"correlation_id"`, `"timestamp"`, `"version"`,
+				`"source_service"`, `"data"`, `"customer_id"`, `"status"`, `"reviewed_by"`, `"reviewed_at"`,
+			} {
+				if !strings.Contains(repository.outboxEvent.Payload, key) {
+					t.Fatalf("outbox payload %s does not contain contract key %s", repository.outboxEvent.Payload, key)
+				}
+			}
+			for _, key := range []string{
+				`"full_name"`, `"phone_number"`, `"national_id"`, `"date_of_birth"`, `"monthly_income"`, `"email"`,
+			} {
+				if strings.Contains(repository.outboxEvent.Payload, key) {
+					t.Fatalf("outbox payload contains sensitive field %s", key)
+				}
+			}
 		})
+	}
+}
+
+func TestServiceUpdateProfileStatusGeneratesMissingCorrelationID(t *testing.T) {
+	repository := &stubProfileRepository{profile: repositoryTestProfile("customer-1")}
+	service := NewService(repository, &stubCustomerEventPublisher{})
+
+	_, err := service.UpdateProfileStatus(
+		context.Background(), "customer-1", ProfileStatusApproved, "officer-1",
+	)
+	if err != nil {
+		t.Fatalf("UpdateProfileStatus() error = %v", err)
+	}
+
+	var event profileReviewedEvent
+	if err := json.Unmarshal([]byte(repository.outboxEvent.Payload), &event); err != nil {
+		t.Fatalf("unmarshal outbox payload: %v", err)
+	}
+	for name, id := range map[string]string{
+		"correlation ID": event.Metadata.CorrelationID,
+		"event ID":       event.Metadata.EventID,
+	} {
+		if _, err := uuid.Parse(id); err != nil {
+			t.Fatalf("%s %q is not a UUID: %v", name, id, err)
+		}
+	}
+	if event.Metadata.CorrelationID == event.Metadata.EventID {
+		t.Fatal("generated correlation ID and event ID must be distinct")
 	}
 }
 
@@ -158,7 +232,7 @@ func TestServiceUpdateProfileStatusFailures(t *testing.T) {
 	t.Run("invalid status", func(t *testing.T) {
 		repository := &stubProfileRepository{}
 		_, err := NewService(repository, &stubCustomerEventPublisher{}).UpdateProfileStatus(
-			context.Background(), "customer-1", ProfileStatusPending,
+			context.Background(), "customer-1", ProfileStatusPending, "officer-1",
 		)
 		var apiErr *apperrors.ErrorResponse
 		if !errors.As(err, &apiErr) || apiErr.StatusCode() != 400 || repository.getCalls != 0 {
@@ -170,7 +244,7 @@ func TestServiceUpdateProfileStatusFailures(t *testing.T) {
 		notFound := apperrors.NotFound("Customer profile not found")
 		repository := &stubProfileRepository{getErr: notFound}
 		_, err := NewService(repository, &stubCustomerEventPublisher{}).UpdateProfileStatus(
-			context.Background(), "missing", ProfileStatusApproved,
+			context.Background(), "missing", ProfileStatusApproved, "officer-1",
 		)
 		if !errors.Is(err, notFound) || repository.updateCalls != 0 {
 			t.Fatalf("error = %v, update calls = %d", err, repository.updateCalls)
@@ -183,7 +257,7 @@ func TestServiceUpdateProfileStatusFailures(t *testing.T) {
 			profile.Status = status
 			repository := &stubProfileRepository{profile: profile}
 			_, err := NewService(repository, &stubCustomerEventPublisher{}).UpdateProfileStatus(
-				context.Background(), profile.CustomerID, ProfileStatusApproved,
+				context.Background(), profile.CustomerID, ProfileStatusApproved, "officer-1",
 			)
 			assertAPIError(t, err, apperrors.Conflict("Customer profile has already been reviewed"))
 			if repository.updateCalls != 0 {
@@ -196,10 +270,26 @@ func TestServiceUpdateProfileStatusFailures(t *testing.T) {
 		conflict := apperrors.Conflict("Customer profile has already been reviewed")
 		repository := &stubProfileRepository{profile: repositoryTestProfile("customer-1"), updateErr: conflict}
 		_, err := NewService(repository, &stubCustomerEventPublisher{}).UpdateProfileStatus(
-			context.Background(), "customer-1", ProfileStatusRejected,
+			context.Background(), "customer-1", ProfileStatusRejected, "officer-1",
 		)
 		if !errors.Is(err, conflict) {
 			t.Fatalf("error = %v, want %v", err, conflict)
+		}
+	})
+
+	t.Run("event construction", func(t *testing.T) {
+		repository := &stubProfileRepository{profile: repositoryTestProfile("customer-1")}
+		service := NewService(repository, &stubCustomerEventPublisher{})
+		buildErr := errors.New("cannot serialize event")
+		service.newOutboxEvent = func(string, string, any) (outbox.Event, error) {
+			return outbox.Event{}, buildErr
+		}
+
+		profile, err := service.UpdateProfileStatus(
+			context.Background(), "customer-1", ProfileStatusApproved, "officer-1",
+		)
+		if !errors.Is(err, buildErr) || profile != (Profile{}) || repository.updateCalls != 0 {
+			t.Fatalf("profile=%#v error=%v update calls=%d", profile, err, repository.updateCalls)
 		}
 	})
 }

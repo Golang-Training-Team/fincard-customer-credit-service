@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
@@ -18,7 +19,9 @@ import (
 type ProfileRepository interface {
 	CreateCustomerProfile(ctx context.Context, profile Profile) error
 	GetProfileByCustomerID(ctx context.Context, customerID string) (Profile, error)
-	UpdateProfileStatus(ctx context.Context, customerID string, status ProfileStatus, updatedAt time.Time) (Profile, error)
+	UpdateProfileStatus(
+		ctx context.Context, customerID string, status ProfileStatus, updatedAt time.Time, outboxEvent *outbox.Event,
+	) error
 }
 
 // DynamoDBClient contains the DynamoDB operations required by the profile repository.
@@ -32,12 +35,15 @@ type DynamoDBClient interface {
 	UpdateItem(
 		ctx context.Context, params *dynamodb.UpdateItemInput, optFns ...func(*dynamodb.Options),
 	) (*dynamodb.UpdateItemOutput, error)
+	TransactWriteItems(
+		ctx context.Context, params *dynamodb.TransactWriteItemsInput, optFns ...func(*dynamodb.Options),
+	) (*dynamodb.TransactWriteItemsOutput, error)
 }
 
 // UpdateProfileStatus atomically transitions a pending or legacy profile to a reviewed status.
 func (repository *DynamoDBProfileRepository) UpdateProfileStatus(
-	ctx context.Context, customerID string, status ProfileStatus, updatedAt time.Time,
-) (Profile, error) {
+	ctx context.Context, customerID string, status ProfileStatus, updatedAt time.Time, outboxEvent *outbox.Event,
+) error {
 	statusCondition := expression.Name("Status").Equal(expression.Value(string(ProfileStatusPending))).
 		Or(expression.AttributeNotExists(expression.Name("Status")))
 	condition := expression.AttributeExists(expression.Name("PK")).And(statusCondition)
@@ -45,53 +51,73 @@ func (repository *DynamoDBProfileRepository) UpdateProfileStatus(
 		Set(expression.Name("UpdatedAt"), expression.Value(updatedAt.UTC().Format(time.RFC3339Nano)))
 	expr, err := expression.NewBuilder().WithCondition(condition).WithUpdate(update).Build()
 	if err != nil {
-		return Profile{}, profilePersistenceError("update status", customerID, "build expression", err)
+		return profilePersistenceError("update status", customerID, "build expression", err)
 	}
 
-	output, err := repository.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(repository.tableName),
-		Key: map[string]dynamodbtypes.AttributeValue{
-			"PK": &dynamodbtypes.AttributeValueMemberS{Value: customerProfilePartitionKey(customerID)},
-			"SK": &dynamodbtypes.AttributeValueMemberS{Value: customerProfileSortKey},
+	if outboxEvent == nil {
+		return profilePersistenceError("update status", customerID, "build transaction", errors.New("outbox event is required"))
+	}
+	outboxPut, err := outboxEvent.ToTransactWriteItem(repository.outboxTableName)
+	if err != nil {
+		return profilePersistenceError("update status", customerID, "marshal outbox event", err)
+	}
+
+	updateProfile := dynamodbtypes.TransactWriteItem{
+		Update: &dynamodbtypes.Update{
+			TableName: aws.String(repository.tableName),
+			Key: map[string]dynamodbtypes.AttributeValue{
+				"PK": &dynamodbtypes.AttributeValueMemberS{Value: customerProfilePartitionKey(customerID)},
+				"SK": &dynamodbtypes.AttributeValueMemberS{Value: customerProfileSortKey},
+			},
+			ConditionExpression:       expr.Condition(),
+			UpdateExpression:          expr.Update(),
+			ExpressionAttributeNames:  expr.Names(),
+			ExpressionAttributeValues: expr.Values(),
 		},
-		ConditionExpression:       expr.Condition(),
-		UpdateExpression:          expr.Update(),
-		ExpressionAttributeNames:  expr.Names(),
-		ExpressionAttributeValues: expr.Values(),
-		ReturnValues:              dynamodbtypes.ReturnValueAllNew,
+	}
+
+	_, err = repository.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []dynamodbtypes.TransactWriteItem{updateProfile, outboxPut},
 	})
 	if err != nil {
-		var conditionalCheckFailed *dynamodbtypes.ConditionalCheckFailedException
-		if errors.As(err, &conditionalCheckFailed) {
-			return Profile{}, apperrors.Conflict("Customer profile has already been reviewed")
+		if isProfileStatusConflict(err) {
+			return apperrors.Conflict("Customer profile has already been reviewed")
 		}
-		return Profile{}, profilePersistenceError("update status", customerID, "update item", err)
+		return profilePersistenceError("update status", customerID, "transact write", err)
 	}
+	return nil
+}
 
-	var item customerProfileItem
-	if err := attributevalue.UnmarshalMap(output.Attributes, &item); err != nil {
-		return Profile{}, profilePersistenceError("update status", customerID, "unmarshal item", err)
+func isProfileStatusConflict(err error) bool {
+	var transactionCanceled *dynamodbtypes.TransactionCanceledException
+	if !errors.As(err, &transactionCanceled) {
+		return false
 	}
-	profile, err := itemToProfile(item)
-	if err != nil {
-		return Profile{}, profilePersistenceError("update status", customerID, "map item", err)
+	for _, reason := range transactionCanceled.CancellationReasons {
+		if reason.Code != nil && *reason.Code == "ConditionalCheckFailed" {
+			return true
+		}
 	}
-	return profile, nil
+	return false
 }
 
 // DynamoDBProfileRepository stores customer profiles in a DynamoDB single table.
 type DynamoDBProfileRepository struct {
-	client    DynamoDBClient
-	tableName string
+	client          DynamoDBClient
+	tableName       string
+	outboxTableName string
 }
 
 var _ ProfileRepository = (*DynamoDBProfileRepository)(nil)
 
 // NewDynamoDBProfileRepository creates a DynamoDB-backed customer profile repository.
-func NewDynamoDBProfileRepository(client DynamoDBClient, tableName string) *DynamoDBProfileRepository {
+func NewDynamoDBProfileRepository(
+	client DynamoDBClient, tableName string, outboxTableName string,
+) *DynamoDBProfileRepository {
 	return &DynamoDBProfileRepository{
-		client:    client,
-		tableName: tableName,
+		client:          client,
+		tableName:       tableName,
+		outboxTableName: outboxTableName,
 	}
 }
 

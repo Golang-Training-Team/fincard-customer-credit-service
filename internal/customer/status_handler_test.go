@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,13 +25,31 @@ func TestHandlerUpdateCustomerProfileStatusSuccess(t *testing.T) {
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200; body=%s", recorder.Code, recorder.Body.String())
 			}
-			if service.updateCalls != 1 || service.getCustomerID != "customer-1" || service.updateStatus != status {
-				t.Fatalf("service calls=%d customer=%q status=%q", service.updateCalls, service.getCustomerID, service.updateStatus)
+			if service.updateCalls != 1 || service.getCustomerID != "customer-1" ||
+				service.updateStatus != status || service.reviewedBy != "officer-1" {
+				t.Fatalf(
+					"service calls=%d customer=%q status=%q reviewer=%q",
+					service.updateCalls, service.getCustomerID, service.updateStatus, service.reviewedBy,
+				)
 			}
 			if !strings.Contains(recorder.Body.String(), `"status":"`+string(status)+`"`) {
 				t.Fatalf("response = %s", recorder.Body.String())
 			}
 		})
+	}
+}
+
+func TestHandlerUpdateCustomerProfileStatusRequiresReviewerIdentity(t *testing.T) {
+	service := &stubProfileCreator{}
+	recorder := performUpdateStatusRequestWithoutIdentity(
+		NewHandler(service), "customer-1", `{"status":"APPROVED"}`,
+	)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401; body=%s", recorder.Code, recorder.Body.String())
+	}
+	if service.updateCalls != 0 {
+		t.Fatalf("service calls = %d, want 0", service.updateCalls)
 	}
 }
 
@@ -89,6 +108,25 @@ func TestHandlerUpdateCustomerProfileStatusErrors(t *testing.T) {
 }
 
 func performUpdateStatusRequest(handler *Handler, customerID, body string) *httptest.ResponseRecorder {
+	recorder, context := newUpdateStatusRequest(handler, customerID, body)
+	context.Request = context.Request.WithContext(
+		logger.WithUserID(context.Request.Context(), "officer-1"),
+	)
+	handler.UpdateCustomerProfileStatus(context)
+	return recorder
+}
+
+func performUpdateStatusRequestWithoutIdentity(
+	handler *Handler, customerID, body string,
+) *httptest.ResponseRecorder {
+	recorder, context := newUpdateStatusRequest(handler, customerID, body)
+	handler.UpdateCustomerProfileStatus(context)
+	return recorder
+}
+
+func newUpdateStatusRequest(
+	_ *Handler, customerID, body string,
+) (*httptest.ResponseRecorder, *gin.Context) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/v1/customers/"+customerID+"/update-status", strings.NewReader(body))
@@ -96,6 +134,5 @@ func performUpdateStatusRequest(handler *Handler, customerID, body string) *http
 	context, _ := gin.CreateTestContext(recorder)
 	context.Request = request
 	context.Params = gin.Params{{Key: "id", Value: customerID}}
-	handler.UpdateCustomerProfileStatus(context)
-	return recorder
+	return recorder, context
 }

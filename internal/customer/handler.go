@@ -127,6 +127,14 @@ func (handler *Handler) GetCustomerProfile(c *gin.Context) {
 
 // UpdateCustomerProfileStatus reviews a pending customer profile.
 func (handler *Handler) UpdateCustomerProfileStatus(c *gin.Context) {
+	ctx := c.Request.Context()
+	reviewedBy, ok := middleware.UserIDFromContext(ctx)
+	if !ok || reviewedBy == "" {
+		apiErr := apperrors.Unauthorized("User is not authenticated")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
 	customerID := c.Param("id")
 	if customerID == "" {
 		apiErr := apperrors.BadRequest("Customer ID is required")
@@ -146,7 +154,7 @@ func (handler *Handler) UpdateCustomerProfileStatus(c *gin.Context) {
 		return
 	}
 
-	profile, err := handler.service.UpdateProfileStatus(c.Request.Context(), customerID, request.Status)
+	profile, err := handler.service.UpdateProfileStatus(ctx, customerID, request.Status, reviewedBy)
 	if err != nil {
 		var apiErr *apperrors.ErrorResponse
 		if stderrors.As(err, &apiErr) {
@@ -154,7 +162,7 @@ func (handler *Handler) UpdateCustomerProfileStatus(c *gin.Context) {
 			return
 		}
 		logger.ErrorContext(
-			c.Request.Context(), "failed to update customer profile status", "customer_id", customerID, "error", err,
+			ctx, "failed to update customer profile status", "customer_id", customerID, "error", err,
 		)
 		internalErr := apperrors.InternalServerError()
 		c.JSON(internalErr.StatusCode(), internalErr)

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
+	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/google/uuid"
 )
 
@@ -25,15 +27,18 @@ type CreateProfileInput struct {
 type ProfileService interface {
 	CreateProfile(ctx context.Context, input CreateProfileInput) (Profile, error)
 	GetProfile(ctx context.Context, customerID string) (Profile, error)
-	UpdateProfileStatus(ctx context.Context, customerID string, status ProfileStatus) (Profile, error)
+	UpdateProfileStatus(
+		ctx context.Context, customerID string, status ProfileStatus, reviewedBy string,
+	) (Profile, error)
 }
 
 // Service implements customer profile use cases.
 type Service struct {
-	repository ProfileRepository
-	publisher  EventPublisher
-	now        func() time.Time
-	newEventID func() string
+	repository     ProfileRepository
+	publisher      EventPublisher
+	now            func() time.Time
+	newEventID     func() string
+	newOutboxEvent func(source, detailType string, payload any) (outbox.Event, error)
 }
 
 var _ ProfileService = (*Service)(nil)
@@ -41,10 +46,11 @@ var _ ProfileService = (*Service)(nil)
 // NewService creates a customer profile service.
 func NewService(repository ProfileRepository, publisher EventPublisher) *Service {
 	return &Service{
-		repository: repository,
-		publisher:  publisher,
-		now:        time.Now,
-		newEventID: uuid.NewString,
+		repository:     repository,
+		publisher:      publisher,
+		now:            time.Now,
+		newEventID:     uuid.NewString,
+		newOutboxEvent: outbox.NewEvent,
 	}
 }
 
@@ -118,7 +124,7 @@ func (service *Service) GetProfile(ctx context.Context, customerID string) (Prof
 
 // UpdateProfileStatus reviews a pending customer profile.
 func (service *Service) UpdateProfileStatus(
-	ctx context.Context, customerID string, status ProfileStatus,
+	ctx context.Context, customerID string, status ProfileStatus, reviewedBy string,
 ) (Profile, error) {
 	if !status.isReviewDecision() {
 		return Profile{}, apperrors.BadRequest("Status must be APPROVED or REJECTED")
@@ -132,5 +138,56 @@ func (service *Service) UpdateProfileStatus(
 		return Profile{}, apperrors.Conflict("Customer profile has already been reviewed")
 	}
 
-	return service.repository.UpdateProfileStatus(ctx, customerID, status, service.now().UTC())
+	reviewedAt := service.now().UTC()
+	outboxEvent, err := service.newProfileReviewedOutboxEvent(
+		ctx, customerID, status, reviewedBy, reviewedAt,
+	)
+	if err != nil {
+		return Profile{}, err
+	}
+
+	if err := service.repository.UpdateProfileStatus(ctx, customerID, status, reviewedAt, outboxEvent); err != nil {
+		return Profile{}, err
+	}
+
+	profile.Status = status
+	profile.UpdatedAt = reviewedAt
+	return profile, nil
+}
+
+func (service *Service) newProfileReviewedOutboxEvent(
+	ctx context.Context,
+	customerID string,
+	status ProfileStatus,
+	reviewedBy string,
+	reviewedAt time.Time,
+) (*outbox.Event, error) {
+	correlationID, ok := logger.CorrelationIDFromContext(ctx)
+	if !ok || correlationID == "" {
+		correlationID = service.newEventID()
+	}
+
+	event := profileReviewedEvent{
+		Metadata: profileReviewedMetadata{
+			EventID:       service.newEventID(),
+			CorrelationID: correlationID,
+			Timestamp:     reviewedAt,
+			Version:       customerProfileReviewedVersion,
+			SourceService: customerEventSource,
+		},
+		Data: profileReviewedData{
+			CustomerID: customerID,
+			Status:     status,
+			ReviewedBy: reviewedBy,
+			ReviewedAt: reviewedAt,
+		},
+	}
+
+	outboxEvent, err := service.newOutboxEvent(
+		customerEventSource, customerProfileReviewedDetailType, event,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create outbox event for customer profile reviewed: %w", err)
+	}
+	return &outboxEvent, nil
 }
