@@ -97,7 +97,7 @@ func TestServiceCreateProfile(t *testing.T) {
 	wantEvent := RegisteredEvent{
 		Metadata: RegisteredMetadata{
 			EventID: "c4b8e21a-9f4a-4a8b-821b-6f8a3c202609", CorrelationID: input.CorrelationID,
-			Timestamp: wantTime.UTC(), Version: customerRegisteredVersion, SourceService: customerEventSource,
+			Timestamp: wantTime.UTC(), Version: customerRegisteredVersion, SourceService: EventSource,
 		},
 		Data: RegisteredData{
 			CustomerID: want.CustomerID, FullName: want.FullName, PhoneNumber: want.PhoneNumber,

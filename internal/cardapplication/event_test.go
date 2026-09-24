@@ -7,6 +7,7 @@ import (
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
@@ -20,6 +21,17 @@ func TestCardApplicationEventEnvelope(t *testing.T) {
 	if cardApplicationApprovedDetailType != "CardApplicationApproved" {
 		t.Errorf("detail-type = %q, want %q",
 			cardApplicationApprovedDetailType, "CardApplicationApproved")
+	}
+	// The domain source is declared in three places (this package, outbox.DefaultEventSource
+	// and customer.EventSource). Nothing else couples them, so this is the only check
+	// that fails if one of them drifts and the bus rule stops matching that event.
+	if cardApplicationEventSource != outbox.DefaultEventSource {
+		t.Errorf("card application source = %q, want outbox.DefaultEventSource %q",
+			cardApplicationEventSource, outbox.DefaultEventSource)
+	}
+	if cardApplicationEventSource != customer.EventSource {
+		t.Errorf("card application source = %q, want customer.EventSource %q",
+			cardApplicationEventSource, customer.EventSource)
 	}
 }
 
