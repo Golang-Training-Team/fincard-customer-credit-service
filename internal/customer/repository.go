@@ -55,7 +55,9 @@ func (repository *DynamoDBProfileRepository) UpdateProfileStatus(
 	}
 
 	if outboxEvent == nil {
-		return profilePersistenceError("update status", customerID, "build transaction", errors.New("outbox event is required"))
+		return profilePersistenceError(
+			"update status", customerID, "build transaction", errors.New("outbox event is required"),
+		)
 	}
 	outboxPut, err := outboxEvent.ToTransactWriteItem(repository.outboxTableName)
 	if err != nil {
