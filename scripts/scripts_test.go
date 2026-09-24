@@ -77,6 +77,44 @@ func TestEventBridgeScriptUsesCustomEventBus(t *testing.T) {
 	}
 }
 
+// TestEventBridgeScriptWiresTargetDLQ asserts FINCARD-75 coverage: the rule target must
+// redrive EventBridge delivery failures to the bus DLQ instead of dropping them. The
+// queue's own redrive policy only covers consumer failures.
+func TestEventBridgeScriptWiresTargetDLQ(t *testing.T) {
+	script := readScript(t, eventbusScript)
+
+	// The DLQ ARN must be resolved dynamically, not hardcoded.
+	if !strings.Contains(script, `DLQ_NAME="`+dlqName+`"`) {
+		t.Errorf("%s must define DLQ_NAME=%q so the DLQ is referenced by name", eventbusScript, dlqName)
+	}
+	if !strings.Contains(script, "sqs get-queue-url --queue-name \"$DLQ_NAME\"") {
+		t.Errorf("%s must resolve the DLQ URL via 'sqs get-queue-url --queue-name \"$DLQ_NAME\"'",
+			eventbusScript)
+	}
+	if !strings.Contains(script, "DLQ_ARN=") {
+		t.Errorf("%s must retrieve DLQ_ARN via sqs get-queue-attributes", eventbusScript)
+	}
+
+	// DeadLetterConfig must point at that DLQ ARN.
+	if !strings.Contains(script, `"DeadLetterConfig": {"Arn": "$DLQ_ARN"}`) {
+		t.Errorf("%s must configure DeadLetterConfig with the DLQ ARN on the rule target",
+			eventbusScript)
+	}
+
+	// RetryPolicy must bound both retries and the maximum event age.
+	if !strings.Contains(script, `"RetryPolicy": {"MaximumRetryAttempts": 3, "MaximumEventAgeInSeconds": 86400}`) {
+		t.Errorf("%s must configure RetryPolicy with MaximumRetryAttempts and MaximumEventAgeInSeconds",
+			eventbusScript)
+	}
+
+	// awscli's shorthand parser splits --targets on commas, so the JSON must be passed as a file
+	// or DeadLetterConfig/RetryPolicy are truncated mid-value (ParamValidation error).
+	if !strings.Contains(script, `--targets "file://`) {
+		t.Errorf("%s must pass the target JSON to put-targets via file://, not as an inline "+
+			"--targets shorthand string", eventbusScript)
+	}
+}
+
 // TestScriptsAreIdempotent asserts every resource creation is guarded by an existence
 // check so repeated runs exit 0 instead of failing.
 func TestScriptsAreIdempotent(t *testing.T) {
