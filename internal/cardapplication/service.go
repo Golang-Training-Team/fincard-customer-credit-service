@@ -82,7 +82,7 @@ func (s *service) CreateCardApplication(
 		return CardApplication{}, err
 	}
 
-	if profile.Status != customer.StatusApproved {
+	if profile.Status != customer.ProfileStatusApproved {
 		return CardApplication{}, apperrors.Conflict("Customer KYC verification is not approved")
 	}
 

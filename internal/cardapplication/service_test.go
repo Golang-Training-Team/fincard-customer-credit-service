@@ -15,9 +15,9 @@ import (
 )
 
 type mockServiceRepository struct {
-	createErr error
-	app       *CardApplication
-	listApps  []CardApplication
+	createErr  error
+	app        *CardApplication
+	listApps   []CardApplication
 	listErr    error
 	nextKey    map[string]dynamodbtypes.AttributeValue
 	listFn     func(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
@@ -93,7 +93,7 @@ func TestService_CreateCardApplication(t *testing.T) {
 	defaultProfile := customer.Profile{
 		DateOfBirth:   "2005-08-28", // age 21 at 2026-08-28
 		MonthlyIncome: 4_000_000,
-		Status:        customer.StatusApproved,
+		Status:        customer.ProfileStatusApproved,
 	}
 
 	t.Run("auto approved", func(t *testing.T) {
@@ -244,7 +244,7 @@ func TestService_CreateCardApplication(t *testing.T) {
 		unapprovedProfile := customer.Profile{
 			DateOfBirth:   "2005-08-28",
 			MonthlyIncome: 4_000_000,
-			Status:        customer.StatusPending,
+			Status:        customer.ProfileStatusPending,
 		}
 		custService := &mockProfileService{profile: unapprovedProfile}
 		service := NewService(repo, ruleService, custService)

@@ -2,15 +2,29 @@ package customer
 
 import "time"
 
-// Status represents the verification status of a customer profile.
-type Status string
+// ProfileStatus represents the review state of a customer profile.
+type ProfileStatus string
 
-// Constants for customer profile Status.
+// Customer profile review statuses.
 const (
-	StatusPending  Status = "PENDING"
-	StatusApproved Status = "APPROVED"
-	StatusRejected Status = "REJECTED"
+	ProfileStatusPending  ProfileStatus = "PENDING"
+	ProfileStatusApproved ProfileStatus = "APPROVED"
+	ProfileStatusRejected ProfileStatus = "REJECTED"
 )
+
+// isReviewDecision reports whether the status represents a final credit-officer decision.
+//
+//nolint:unused // domain helper reserved for upcoming profile update-status validation.
+func (status ProfileStatus) isReviewDecision() bool {
+	return status == ProfileStatusApproved || status == ProfileStatusRejected
+}
+
+// isValid reports whether the status is a recognised ProfileStatus value.
+//
+//nolint:unused // domain helper reserved for upcoming profile update-status validation.
+func (status ProfileStatus) isValid() bool {
+	return status == ProfileStatusPending || status.isReviewDecision()
+}
 
 // Profile contains a customer's KYC and financial profile.
 type Profile struct {
@@ -20,7 +34,7 @@ type Profile struct {
 	NationalID    string
 	DateOfBirth   string
 	MonthlyIncome int64
-	Status        Status
+	Status        ProfileStatus
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
