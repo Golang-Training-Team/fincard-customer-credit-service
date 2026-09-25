@@ -45,7 +45,7 @@ REDRIVE_POLICY_FILE=".tmp-redrive-policy.json"
 trap 'rm -f "$REDRIVE_POLICY_FILE"' EXIT
 
 cat <<EOF > "$REDRIVE_POLICY_FILE"
-{"RedrivePolicy": "{\"deadLetterTargetArn\":\"$DLQ_ARN\",\"maxReceiveCount\":\"5\"}"}
+{"RedrivePolicy": "{\"deadLetterTargetArn\":\"$DLQ_ARN\",\"maxReceiveCount\":\"3\"}"}
 EOF
 
 $AWS_CMD sqs set-queue-attributes \

@@ -24,16 +24,23 @@ local-up local-init local-db-init local-sqs-init local-eventbridge-init: CONFIG 
 local-up: ## Start LocalStack container in background
 	@docker compose up -d --wait
 
-local-down: ## Stop and remove LocalStack container
-	@docker compose down
+local-down: ## Stop and remove LocalStack container along with volumes and state
+	@docker compose down -v --remove-orphans
+	@rm -rf .localstack /tmp/localstack
 
 local-db-init: ## Initialize DynamoDB table in LocalStack
+	@sed -i 's/\r$$//' scripts/init-local-db.sh 2>/dev/null || true
+	@chmod +x scripts/init-local-db.sh
 	@./scripts/init-local-db.sh
 
 local-sqs-init: ## Initialize SQS queue in LocalStack
+	@sed -i 's/\r$$//' scripts/init-local-sqs.sh 2>/dev/null || true
+	@chmod +x scripts/init-local-sqs.sh
 	@./scripts/init-local-sqs.sh
 
 local-eventbridge-init: ## Initialize EventBridge in LocalStack
+	@sed -i 's/\r$$//' scripts/init-local-eventbridge.sh 2>/dev/null || true
+	@chmod +x scripts/init-local-eventbridge.sh
 	@./scripts/init-local-eventbridge.sh
 
 local-init: local-db-init local-sqs-init local-eventbridge-init ## Initialize all LocalStack resources
