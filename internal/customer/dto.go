@@ -14,6 +14,7 @@ type CreateCustomerResponse struct {
 	CustomerID string `json:"customer_id"`
 	FullName   string `json:"full_name"`
 	NationalID string `json:"national_id"`
+	Status     string `json:"status"`
 	CreatedAt  string `json:"created_at"`
 }
 
@@ -25,4 +26,10 @@ type GetCustomerProfileResponse struct {
 	NationalID    string `json:"national_id"`
 	DateOfBirth   string `json:"date_of_birth"`
 	MonthlyIncome int64  `json:"monthly_income"`
+	Status        string `json:"status"`
+}
+
+// UpdateProfileStatusRequest is the HTTP payload for reviewing a customer profile.
+type UpdateProfileStatusRequest struct {
+	Status ProfileStatus `json:"status" binding:"required,oneof=APPROVED REJECTED"`
 }

@@ -20,6 +20,7 @@ type customerProfileItem struct {
 	NationalID    string `dynamodbav:"NationalID"`
 	DateOfBirth   string `dynamodbav:"DateOfBirth"`
 	MonthlyIncome int64  `dynamodbav:"MonthlyIncome"`
+	Status        string `dynamodbav:"Status"`
 	CreatedAt     string `dynamodbav:"CreatedAt"`
 	UpdatedAt     string `dynamodbav:"UpdatedAt"`
 }
@@ -38,6 +39,7 @@ func profileToItem(profile Profile) customerProfileItem {
 		NationalID:    profile.NationalID,
 		DateOfBirth:   profile.DateOfBirth,
 		MonthlyIncome: profile.MonthlyIncome,
+		Status:        string(profile.Status),
 		CreatedAt:     profile.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:     profile.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
@@ -63,6 +65,14 @@ func itemToProfile(item customerProfileItem) (Profile, error) {
 		return Profile{}, fmt.Errorf("map customer profile item: parse UpdatedAt: %w", err)
 	}
 
+	status := ProfileStatus(item.Status)
+	if status == "" {
+		status = ProfileStatusPending
+	}
+	if !status.isValid() {
+		return Profile{}, fmt.Errorf("map customer profile item: unexpected status %q", item.Status)
+	}
+
 	return Profile{
 		CustomerID:    item.CustomerID,
 		FullName:      item.FullName,
@@ -70,6 +80,7 @@ func itemToProfile(item customerProfileItem) (Profile, error) {
 		NationalID:    item.NationalID,
 		DateOfBirth:   item.DateOfBirth,
 		MonthlyIncome: item.MonthlyIncome,
+		Status:        status,
 		CreatedAt:     createdAt.UTC(),
 		UpdatedAt:     updatedAt.UTC(),
 	}, nil
