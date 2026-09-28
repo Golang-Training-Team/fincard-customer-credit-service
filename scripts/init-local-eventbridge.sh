@@ -30,8 +30,9 @@ queue_details() {
 
 create_rule() {
     local rule_name="$1"
-    local detail_type="$2"
-    local queue_arn="$3"
+    local event_source="$2"
+    local detail_type="$3"
+    local queue_arn="$4"
 
     if $AWS_CMD events describe-rule --name "$rule_name" --event-bus-name "$EVENT_BUS_NAME" >/dev/null 2>&1; then
         echo "Rule '$rule_name' already exists on bus '$EVENT_BUS_NAME'. Skipping creation."
@@ -39,7 +40,7 @@ create_rule() {
         echo "Creating EventBridge rule '$rule_name' on bus '$EVENT_BUS_NAME'..."
         $AWS_CMD events put-rule \
             --name "$rule_name" \
-            --event-pattern "{\"source\":[\"fincard-customer-credit-service\"],\"detail-type\":[\"$detail_type\"]}" \
+            --event-pattern "{\"source\":[\"$event_source\"],\"detail-type\":[\"$detail_type\"]}" \
             --state ENABLED \
             --event-bus-name "$EVENT_BUS_NAME" >/dev/null
         echo "Rule '$rule_name' created successfully."
@@ -107,8 +108,8 @@ echo "Card application queue: $CARD_QUEUE_URL"
 echo "Customer profile queue: $PROFILE_QUEUE_URL"
 echo "Event delivery DLQ ARN: $DLQ_ARN"
 
-create_rule "card-application-approved-rule" "CardApplicationApproved" "$CARD_QUEUE_ARN"
-create_rule "customer-profile-reviewed-rule" "CustomerProfileReviewed" "$PROFILE_QUEUE_ARN"
+create_rule "card-application-approved-rule" "fincard-customer-credit-service" "CardApplicationApproved" "$CARD_QUEUE_ARN"
+create_rule "customer-profile-reviewed-rule" "fincard.customer-credit" "CustomerProfileReviewed" "$PROFILE_QUEUE_ARN"
 
 rm -f "$TARGETS_FILE"
 trap - EXIT

@@ -3,6 +3,7 @@ package customer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,20 +22,28 @@ type EventBridgeClient interface {
 
 // EventBridgePublisher publishes customer events through Amazon EventBridge.
 type EventBridgePublisher struct {
-	client EventBridgeClient
+	client  EventBridgeClient
+	busName string
 }
 
 var _ EventPublisher = (*EventBridgePublisher)(nil)
 
-// NewEventBridgePublisher creates a CustomerRegistered EventBridge publisher.
-func NewEventBridgePublisher(client EventBridgeClient) *EventBridgePublisher {
-	return &EventBridgePublisher{client: client}
+// NewEventBridgePublisher creates a CustomerRegistered EventBridge publisher on the
+// named event bus.
+func NewEventBridgePublisher(client EventBridgeClient, busName string) *EventBridgePublisher {
+	return &EventBridgePublisher{client: client, busName: busName}
 }
 
 // PublishCustomerRegistered publishes one CustomerRegistered event.
 func (publisher *EventBridgePublisher) PublishCustomerRegistered(
 	ctx context.Context, event RegisteredEvent,
 ) error {
+	// An empty bus name would silently target the default bus, which fincard-infra does not
+	// provision; fail here rather than publish to a bus no consumer or audit rule is attached to.
+	if publisher.busName == "" {
+		return publicationError(errors.New("event bus name is not configured"))
+	}
+
 	detail, err := json.Marshal(customerRegisteredDetail{
 		Metadata: customerRegisteredDetailMetadata{
 			EventID: event.Metadata.EventID, CorrelationID: event.Metadata.CorrelationID,
@@ -54,7 +63,7 @@ func (publisher *EventBridgePublisher) PublishCustomerRegistered(
 
 	output, err := publisher.client.PutEvents(ctx, &eventbridge.PutEventsInput{
 		Entries: []eventbridgetypes.PutEventsRequestEntry{{
-			EventBusName: aws.String(customerEventBusName),
+			EventBusName: aws.String(publisher.busName),
 			Source:       aws.String(customerEventSource),
 			DetailType:   aws.String(customerRegisteredDetailType),
 			Detail:       aws.String(string(detail)),

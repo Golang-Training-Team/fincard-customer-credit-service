@@ -132,6 +132,10 @@ func TestServiceCreateProfile(t *testing.T) {
 	if !reflect.DeepEqual(publisher.event, wantEvent) {
 		t.Fatalf("published event = %#v, want %#v", publisher.event, wantEvent)
 	}
+	if publisher.event.Metadata.SourceService != "fincard.customer-credit" {
+		t.Fatalf("published event source = %q, want the standardized domain value %q",
+			publisher.event.Metadata.SourceService, "fincard.customer-credit")
+	}
 }
 
 func TestServiceUpdateProfileStatus(t *testing.T) {
