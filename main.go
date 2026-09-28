@@ -70,7 +70,15 @@ func run() error {
 
 	// 5. Build application dependencies and router.
 	healthHandler := health.NewHandler(dbClient)
-	profileRepository := customer.NewDynamoDBProfileRepository(dbClient, envConfig.DynamoDBTable)
+	// Fail fast before wiring the publisher: an empty bus name would silently target the
+	// default bus, which fincard-infra does not provision.
+	if envConfig.EventBusName == "" {
+		logger.ErrorContext(context.Background(), "EVENT_BUS_NAME is required to initialize the EventBridge publisher")
+		return fmt.Errorf("EVENT_BUS_NAME is required")
+	}
+	profileRepository := customer.NewDynamoDBProfileRepository(
+		dbClient, envConfig.DynamoDBTable, envConfig.DynamoDBOutboxTable,
+	)
 	eventPublisher := customer.NewEventBridgePublisher(eventBridgeClient, envConfig.EventBusName)
 	profileService := customer.NewService(profileRepository, eventPublisher)
 	customerHandler := customer.NewHandler(profileService)

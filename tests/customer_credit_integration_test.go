@@ -325,3 +325,33 @@ func TestPreservesExistingECSResources(t *testing.T) {
 	assertScalar(t, requireMappingValue(t, autoScalingProps, "MaxCapacity"), "!!int", "1")
 	requireSequence(t, requireMappingValue(t, autoScalingProps, "ScheduledActions"), 2)
 }
+
+func TestTaskRoleAllowsTransactionalOutboxWrites(t *testing.T) {
+	root := loadServiceTemplate(t)
+	taskRoleProps := properties(t, resource(t, root, "ECSTaskRole"))
+	policies := requireMappingValue(t, taskRoleProps, "Policies")
+	if policies.Kind != yaml.SequenceNode {
+		t.Fatalf("task role policies must be a sequence, got %v", policies.Kind)
+	}
+
+	for _, policy := range policies.Content {
+		if requireMappingValue(t, policy, "PolicyName").Value != "DynamoDBAccess" {
+			continue
+		}
+		document := requireMappingValue(t, policy, "PolicyDocument")
+		statements := requireMappingValue(t, document, "Statement")
+		for _, statement := range statements.Content {
+			actions := mappingValue(statement, "Action")
+			if actions == nil || actions.Kind != yaml.SequenceNode {
+				continue
+			}
+			for _, action := range actions.Content {
+				if action.Value == "dynamodb:TransactWriteItems" {
+					return
+				}
+			}
+		}
+	}
+
+	t.Fatal("DynamoDBAccess policy must allow dynamodb:TransactWriteItems")
+}

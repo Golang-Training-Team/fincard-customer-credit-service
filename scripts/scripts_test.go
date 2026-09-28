@@ -119,20 +119,26 @@ func TestEventBridgeScriptWiresTargetDLQ(t *testing.T) {
 	}
 }
 
-// TestEventBridgeScriptMatchesStandardizedEventSource asserts the local rule matches the
-// domain source the service actually publishes. The old service-name source silently
-// matched nothing once the outbox records were standardized.
+// TestEventBridgeScriptMatchesStandardizedEventSource asserts the approved-application rule
+// matches the domain source the service actually publishes. The script builds the pattern
+// dynamically inside create_rule from its second argument, so the assertion targets the call
+// site rather than a literal --event-pattern string that only the pre-refactor script had.
 func TestEventBridgeScriptMatchesStandardizedEventSource(t *testing.T) {
 	script := readScript(t, eventbusScript)
 
-	pattern := `--event-pattern "{\"source\":[\"` + eventSource +
-		`\"],\"detail-type\":[\"CardApplicationApproved\"]}"`
-	if !strings.Contains(script, pattern) {
-		t.Errorf("%s must create rule %q with the pattern:\n%s", eventbusScript, ruleName, pattern)
+	// The helper must interpolate both the source and the detail-type into the pattern.
+	if !strings.Contains(script, `--event-pattern "{\"source\":[\"$event_source\"],\"detail-type\":[\"$detail_type\"]}"`) {
+		t.Errorf("%s create_rule must build --event-pattern from its source and detail-type arguments",
+			eventbusScript)
 	}
 
-	oldPattern := strings.Replace(pattern, eventSource, "fincard-customer-credit-service", 1)
-	if strings.Contains(script, oldPattern) {
+	// The approved rule must be created with the standardized source, not the service name.
+	want := `create_rule "` + ruleName + `" "` + eventSource + `" "CardApplicationApproved"`
+	if !strings.Contains(script, want) {
+		t.Errorf("%s must create rule %q with the standardized source:\n%s", eventbusScript, ruleName, want)
+	}
+
+	if strings.Contains(script, `create_rule "`+ruleName+`" "fincard-customer-credit-service"`) {
 		t.Errorf("%s must not keep matching the service-name source %q: that source publishes no "+
 			"events any more, so the rule would match nothing", eventbusScript,
 			"fincard-customer-credit-service")

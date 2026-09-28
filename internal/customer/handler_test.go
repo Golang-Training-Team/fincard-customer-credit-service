@@ -29,6 +29,20 @@ type stubProfileCreator struct {
 	calls         int
 	getCalls      int
 	getCustomerID string
+	updateStatus  ProfileStatus
+	reviewedBy    string
+	updateErr     error
+	updateCalls   int
+}
+
+func (creator *stubProfileCreator) UpdateProfileStatus(
+	_ context.Context, customerID string, status ProfileStatus, reviewedBy string,
+) (Profile, error) {
+	creator.updateCalls++
+	creator.getCustomerID = customerID
+	creator.updateStatus = status
+	creator.reviewedBy = reviewedBy
+	return creator.profile, creator.updateErr
 }
 
 func (creator *stubProfileCreator) CreateProfile(_ context.Context, input CreateProfileInput) (Profile, error) {
@@ -46,6 +60,7 @@ func (creator *stubProfileCreator) GetProfile(_ context.Context, customerID stri
 func TestHandlerCreateSuccess(t *testing.T) {
 	creator := &stubProfileCreator{profile: Profile{
 		CustomerID: "authenticated-customer", FullName: "Nguyen Van A", NationalID: "012345678901",
+		Status:    ProfileStatusPending,
 		CreatedAt: time.Date(2026, time.August, 17, 8, 0, 0, 987, time.UTC),
 	}}
 	recorder := performCreateRequest(NewHandler(creator), validCreateCustomerJSON, "authenticated-customer")
@@ -63,8 +78,9 @@ func TestHandlerCreateSuccess(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatalf("unmarshal response: %v", err)
 	}
-	if len(response) != 4 || response["customer_id"] != "authenticated-customer" || response["full_name"] != "Nguyen Van A" ||
-		response["national_id"] != "012345678901" || response["created_at"] != "2026-08-17T08:00:00Z" {
+	if len(response) != 5 || response["customer_id"] != "authenticated-customer" || response["full_name"] != "Nguyen Van A" ||
+		response["national_id"] != "012345678901" || response["status"] != "PENDING" ||
+		response["created_at"] != "2026-08-17T08:00:00Z" {
 		t.Fatalf("unexpected response: %#v", response)
 	}
 }
@@ -223,6 +239,7 @@ func TestHandlerGetCustomerProfileSuccess(t *testing.T) {
 		NationalID:    "012345678901",
 		DateOfBirth:   "1995-01-01",
 		MonthlyIncome: 15_000_000,
+		Status:        ProfileStatusPending,
 		CreatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 		UpdatedAt:     time.Date(2026, time.August, 18, 8, 0, 0, 0, time.UTC),
 	}}
@@ -247,6 +264,7 @@ func TestHandlerGetCustomerProfileSuccess(t *testing.T) {
 		"national_id":    "012345678901",
 		"date_of_birth":  "1995-01-01",
 		"monthly_income": float64(15_000_000),
+		"status":         "PENDING",
 	}
 	if !reflect.DeepEqual(response, want) {
 		t.Fatalf("response = %#v, want %#v", response, want)

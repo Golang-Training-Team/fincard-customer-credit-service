@@ -49,9 +49,10 @@ type mockDB struct {
 }
 
 type mockProfileCreator struct {
-	calls    int
-	getCalls int
-	input    customer.CreateProfileInput
+	calls       int
+	getCalls    int
+	updateCalls int
+	input       customer.CreateProfileInput
 }
 
 func (creator *mockProfileCreator) CreateProfile(_ context.Context, input customer.CreateProfileInput) (customer.Profile, error) {
@@ -61,6 +62,7 @@ func (creator *mockProfileCreator) CreateProfile(_ context.Context, input custom
 		CustomerID: input.CustomerID,
 		FullName:   input.FullName,
 		NationalID: input.NationalID,
+		Status:     customer.ProfileStatusPending,
 		CreatedAt:  time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 	}, nil
 }
@@ -74,6 +76,18 @@ func (creator *mockProfileCreator) GetProfile(_ context.Context, customerID stri
 		NationalID:    "012345678901",
 		DateOfBirth:   "1995-01-01",
 		MonthlyIncome: 15_000_000,
+		Status:        customer.ProfileStatusPending,
+	}, nil
+}
+
+func (creator *mockProfileCreator) UpdateProfileStatus(
+	_ context.Context, customerID string, status customer.ProfileStatus, _ string,
+) (customer.Profile, error) {
+	creator.updateCalls++
+	return customer.Profile{
+		CustomerID: customerID, FullName: "Nguyen Van A", PhoneNumber: "+84901234567",
+		NationalID: "012345678901", DateOfBirth: "1995-01-01", MonthlyIncome: 15_000_000,
+		Status: status,
 	}, nil
 }
 
@@ -274,6 +288,54 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 			}
 			if service.getCalls != test.wantCalls {
 				t.Fatalf("getter calls = %d, want %d", service.getCalls, test.wantCalls)
+			}
+		})
+	}
+}
+
+func TestRouter_CustomerStatusUpdateAuthorization(t *testing.T) {
+	service := &mockProfileCreator{}
+	gin.SetMode(gin.TestMode)
+	router := internal.NewRouter(
+		health.NewHandler(&mockDB{}),
+		customer.NewHandler(service),
+		cardapplication.NewHandler(&mockCardAppService{}),
+		docs.NewHandler(nil),
+	)
+
+	tests := []struct {
+		name       string
+		userID     string
+		roles      string
+		wantStatus int
+		wantCalls  int
+	}{
+		{name: "missing identity", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusUnauthorized},
+		{name: "missing role", userID: "officer-1", wantStatus: http.StatusForbidden},
+		{name: "customer role", userID: "customer-1", roles: middleware.RoleCustomer, wantStatus: http.StatusForbidden},
+		{name: "admin role", userID: "admin-1", roles: middleware.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "credit officer role", userID: "officer-1", roles: middleware.RoleCreditOfficer, wantStatus: http.StatusOK, wantCalls: 1},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service.updateCalls = 0
+			request := httptest.NewRequest(http.MethodPost, "/v1/customers/customer-1/update-status", strings.NewReader(`{"status":"APPROVED"}`))
+			request.Header.Set("Content-Type", "application/json")
+			if test.userID != "" {
+				request.Header.Set(middleware.UserIDHeader, test.userID)
+			}
+			if test.roles != "" {
+				request.Header.Set(middleware.UserRolesHeader, test.roles)
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.wantStatus, recorder.Body.String())
+			}
+			if service.updateCalls != test.wantCalls {
+				t.Fatalf("update calls = %d, want %d", service.updateCalls, test.wantCalls)
 			}
 		})
 	}
