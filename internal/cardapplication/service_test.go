@@ -14,9 +14,9 @@ import (
 )
 
 type mockServiceRepository struct {
-	createErr error
-	app       *CardApplication
-	listApps  []CardApplication
+	createErr  error
+	app        *CardApplication
+	listApps   []CardApplication
 	listErr    error
 	nextKey    map[string]dynamodbtypes.AttributeValue
 	listFn     func(ctx context.Context, customerID string, limit int32, cursor map[string]dynamodbtypes.AttributeValue) ([]CardApplication, map[string]dynamodbtypes.AttributeValue, error)
@@ -77,6 +77,12 @@ func (m *mockProfileService) CreateProfile(ctx context.Context, input customer.C
 
 func (m *mockProfileService) GetProfile(_ context.Context, _ string) (customer.Profile, error) {
 	return m.profile, m.err
+}
+
+func (m *mockProfileService) UpdateProfileStatus(
+	_ context.Context, _ string, _ customer.ProfileStatus, _ string,
+) (customer.Profile, error) {
+	return customer.Profile{}, nil
 }
 
 func TestService_CreateCardApplication(t *testing.T) {

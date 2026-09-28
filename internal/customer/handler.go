@@ -76,6 +76,7 @@ func (handler *Handler) CreateCustomerProfile(c *gin.Context) {
 		CustomerID: profile.CustomerID,
 		FullName:   profile.FullName,
 		NationalID: profile.NationalID,
+		Status:     string(profile.Status),
 		CreatedAt:  profile.CreatedAt.UTC().Format(time.RFC3339),
 	})
 }
@@ -121,14 +122,66 @@ func (handler *Handler) GetCustomerProfile(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, GetCustomerProfileResponse{
+	c.JSON(http.StatusOK, profileResponse(profile))
+}
+
+// UpdateCustomerProfileStatus reviews a pending customer profile.
+func (handler *Handler) UpdateCustomerProfileStatus(c *gin.Context) {
+	ctx := c.Request.Context()
+	reviewedBy, ok := middleware.UserIDFromContext(ctx)
+	if !ok || reviewedBy == "" {
+		apiErr := apperrors.Unauthorized("User is not authenticated")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	customerID := c.Param("id")
+	if customerID == "" {
+		apiErr := apperrors.BadRequest("Customer ID is required")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	var request UpdateProfileStatusRequest
+	if err := decodeStrictJSON(c, &request); err != nil {
+		apiErr := apperrors.BadRequest("Invalid request format")
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+	if err := binding.Validator.ValidateStruct(request); err != nil {
+		apiErr := apperrors.FromGinValidation(err)
+		c.JSON(apiErr.StatusCode(), apiErr)
+		return
+	}
+
+	profile, err := handler.service.UpdateProfileStatus(ctx, customerID, request.Status, reviewedBy)
+	if err != nil {
+		var apiErr *apperrors.ErrorResponse
+		if stderrors.As(err, &apiErr) {
+			c.JSON(apiErr.StatusCode(), apiErr)
+			return
+		}
+		logger.ErrorContext(
+			ctx, "failed to update customer profile status", "customer_id", customerID, "error", err,
+		)
+		internalErr := apperrors.InternalServerError()
+		c.JSON(internalErr.StatusCode(), internalErr)
+		return
+	}
+
+	c.JSON(http.StatusOK, profileResponse(profile))
+}
+
+func profileResponse(profile Profile) GetCustomerProfileResponse {
+	return GetCustomerProfileResponse{
 		CustomerID:    profile.CustomerID,
 		FullName:      profile.FullName,
 		PhoneNumber:   profile.PhoneNumber,
 		NationalID:    profile.NationalID,
 		DateOfBirth:   profile.DateOfBirth,
 		MonthlyIncome: profile.MonthlyIncome,
-	})
+		Status:        string(profile.Status),
+	}
 }
 
 func decodeStrictJSON(c *gin.Context, destination any) error {

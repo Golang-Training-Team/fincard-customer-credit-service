@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/outbox"
 	apperrors "github.com/Golang-Training-Team/pkg/common/errors"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
@@ -16,6 +17,7 @@ import (
 )
 
 const repositoryTestTableName = "customer-profiles-test"
+const repositoryTestOutboxTableName = "customer-outbox-test"
 
 func TestInMemoryProfileRepositoryContract(t *testing.T) {
 	testProfileRepositoryContract(t, func() ProfileRepository {
@@ -82,6 +84,22 @@ func (repository *inMemoryProfileRepository) GetProfileByCustomerID(_ context.Co
 	return profile, nil
 }
 
+func (repository *inMemoryProfileRepository) UpdateProfileStatus(
+	_ context.Context, customerID string, status ProfileStatus, updatedAt time.Time, _ *outbox.Event,
+) error {
+	profile, exists := repository.profiles[customerID]
+	if !exists {
+		return apperrors.NotFound("Customer profile not found")
+	}
+	if profile.Status != ProfileStatusPending {
+		return apperrors.Conflict("Customer profile has already been reviewed")
+	}
+	profile.Status = status
+	profile.UpdatedAt = updatedAt
+	repository.profiles[customerID] = profile
+	return nil
+}
+
 func repositoryTestProfile(customerID string) Profile {
 	return Profile{
 		CustomerID:    customerID,
@@ -90,14 +108,39 @@ func repositoryTestProfile(customerID string) Profile {
 		NationalID:    "012345678901",
 		DateOfBirth:   "1995-01-01",
 		MonthlyIncome: 15_000_000,
+		Status:        ProfileStatusPending,
 		CreatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 		UpdatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 	}
 }
 
 type mockDynamoDBClient struct {
-	putItem func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error)
-	getItem func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error)
+	putItem            func(context.Context, *dynamodb.PutItemInput) (*dynamodb.PutItemOutput, error)
+	getItem            func(context.Context, *dynamodb.GetItemInput) (*dynamodb.GetItemOutput, error)
+	updateItem         func(context.Context, *dynamodb.UpdateItemInput) (*dynamodb.UpdateItemOutput, error)
+	transactWriteItems func(context.Context, *dynamodb.TransactWriteItemsInput) (*dynamodb.TransactWriteItemsOutput, error)
+}
+
+func (client *mockDynamoDBClient) TransactWriteItems(
+	ctx context.Context,
+	input *dynamodb.TransactWriteItemsInput,
+	_ ...func(*dynamodb.Options),
+) (*dynamodb.TransactWriteItemsOutput, error) {
+	if client.transactWriteItems == nil {
+		return &dynamodb.TransactWriteItemsOutput{}, nil
+	}
+	return client.transactWriteItems(ctx, input)
+}
+
+func (client *mockDynamoDBClient) UpdateItem(
+	ctx context.Context,
+	input *dynamodb.UpdateItemInput,
+	_ ...func(*dynamodb.Options),
+) (*dynamodb.UpdateItemOutput, error) {
+	if client.updateItem == nil {
+		return &dynamodb.UpdateItemOutput{}, nil
+	}
+	return client.updateItem(ctx, input)
 }
 
 func (client *mockDynamoDBClient) PutItem(
@@ -139,7 +182,7 @@ func TestDynamoDBProfileRepositoryCreate(t *testing.T) {
 		},
 	}
 
-	repository := NewDynamoDBProfileRepository(client, repositoryTestTableName)
+	repository := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName)
 	if err := repository.CreateCustomerProfile(ctx, profile); err != nil {
 		t.Fatalf("CreateCustomerProfile() unexpected error: %v", err)
 	}
@@ -164,7 +207,7 @@ func TestDynamoDBProfileRepositoryCreateTranslatesConditionalFailure(t *testing.
 		},
 	}
 
-	err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		CreateCustomerProfile(context.Background(), repositoryTestProfile("duplicate-customer"))
 
 	assertAPIError(t, err, apperrors.Conflict("Customer profile already exists"))
@@ -178,7 +221,7 @@ func TestDynamoDBProfileRepositoryCreateTranslatesPersistenceFailure(t *testing.
 		},
 	}
 
-	err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		CreateCustomerProfile(context.Background(), repositoryTestProfile("customer-1"))
 
 	assertWrappedPersistenceError(t, err, upstreamErr)
@@ -199,7 +242,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerID(t *testing.T) {
 		},
 	}
 
-	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		GetProfileByCustomerID(context.Background(), profile.CustomerID)
 	if err != nil {
 		t.Fatalf("GetProfileByCustomerID() unexpected error: %v", err)
@@ -218,7 +261,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerIDNotFound(t *testing.T) {
 		},
 	}
 
-	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		GetProfileByCustomerID(context.Background(), "missing-customer")
 
 	assertAPIError(t, err, apperrors.NotFound("Customer profile not found"))
@@ -235,7 +278,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerIDTranslatesClientFailure(
 		},
 	}
 
-	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		GetProfileByCustomerID(context.Background(), "customer-1")
 
 	assertWrappedPersistenceError(t, err, upstreamErr)
@@ -253,7 +296,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerIDRejectsInvalidAttributeT
 		},
 	}
 
-	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+	got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 		GetProfileByCustomerID(context.Background(), "usr_abc123xyz")
 
 	assertUnexpectedPersistenceError(t, err)
@@ -285,7 +328,7 @@ func TestDynamoDBProfileRepositoryGetProfileByCustomerIDRejectsMalformedItem(t *
 				},
 			}
 
-			got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName).
+			got, err := NewDynamoDBProfileRepository(client, repositoryTestTableName, repositoryTestOutboxTableName).
 				GetProfileByCustomerID(context.Background(), "usr_abc123xyz")
 
 			assertUnexpectedPersistenceError(t, err)
@@ -306,8 +349,8 @@ func assertStoredProfileItem(t *testing.T, got map[string]dynamodbtypes.Attribut
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("PutItem item = %#v, want %#v", got, want)
 	}
-	if len(got) != 10 {
-		t.Errorf("PutItem wrote %d attributes, want exactly 10", len(got))
+	if len(got) != 11 {
+		t.Errorf("PutItem wrote %d attributes, want exactly 11", len(got))
 	}
 	if _, exists := got["GSI1PK"]; exists {
 		t.Error("PutItem item must not contain GSI1PK")
@@ -318,6 +361,7 @@ func assertStoredProfileItem(t *testing.T, got map[string]dynamodbtypes.Attribut
 
 	assertStringAttribute(t, got, "PK", customerProfilePartitionKey(profile.CustomerID))
 	assertStringAttribute(t, got, "SK", customerProfileSortKey)
+	assertStringAttribute(t, got, "Status", string(profile.Status))
 	assertStringAttribute(t, got, "CreatedAt", profile.CreatedAt.UTC().Format(time.RFC3339Nano))
 	assertStringAttribute(t, got, "UpdatedAt", profile.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	income, ok := got["MonthlyIncome"].(*dynamodbtypes.AttributeValueMemberN)

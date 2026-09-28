@@ -39,6 +39,7 @@ func TestProfileToItem(t *testing.T) {
 		NationalID:    "012345678901",
 		DateOfBirth:   "1995-01-01",
 		MonthlyIncome: 9_000_000_000_000_000,
+		Status:        ProfileStatusPending,
 		CreatedAt:     createdAt,
 		UpdatedAt:     updatedAt,
 	}
@@ -52,6 +53,7 @@ func TestProfileToItem(t *testing.T) {
 		NationalID:    "012345678901",
 		DateOfBirth:   "1995-01-01",
 		MonthlyIncome: 9_000_000_000_000_000,
+		Status:        string(ProfileStatusPending),
 		CreatedAt:     "2026-08-17T08:00:00.123456789Z",
 		UpdatedAt:     "2026-08-17T09:30:00.123456789Z",
 	}
@@ -72,6 +74,7 @@ func TestCustomerProfileItemSchema(t *testing.T) {
 		"NationalID":    "NationalID",
 		"DateOfBirth":   "DateOfBirth",
 		"MonthlyIncome": "MonthlyIncome",
+		"Status":        "Status",
 		"CreatedAt":     "CreatedAt",
 		"UpdatedAt":     "UpdatedAt",
 	}
@@ -181,12 +184,43 @@ func TestItemToProfile(t *testing.T) {
 		NationalID:    item.NationalID,
 		DateOfBirth:   item.DateOfBirth,
 		MonthlyIncome: item.MonthlyIncome,
+		Status:        ProfileStatusPending,
 		CreatedAt:     time.Date(2026, time.August, 17, 8, 0, 0, 123456789, time.UTC),
 		UpdatedAt:     time.Date(2026, time.August, 18, 1, 30, 0, 0, time.UTC),
 	}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("itemToProfile() = %#v, want %#v", got, want)
+	}
+}
+
+func TestItemToProfileDefaultsMissingStatusToPending(t *testing.T) {
+	item := validCustomerProfileItem()
+	item.Status = ""
+
+	profile, err := itemToProfile(item)
+	if err != nil {
+		t.Fatalf("itemToProfile() unexpected error: %v", err)
+	}
+	if profile.Status != ProfileStatusPending {
+		t.Fatalf("Status = %q, want %q", profile.Status, ProfileStatusPending)
+	}
+}
+
+func TestProfileStatusRoundTrips(t *testing.T) {
+	for _, status := range []ProfileStatus{ProfileStatusPending, ProfileStatusApproved, ProfileStatusRejected} {
+		t.Run(string(status), func(t *testing.T) {
+			profile := repositoryTestProfile("customer-1")
+			profile.Status = status
+
+			got, err := itemToProfile(profileToItem(profile))
+			if err != nil {
+				t.Fatalf("itemToProfile() error = %v", err)
+			}
+			if got.Status != status {
+				t.Fatalf("Status = %q, want %q", got.Status, status)
+			}
+		})
 	}
 }
 
@@ -252,6 +286,7 @@ func validCustomerProfileItem() customerProfileItem {
 		NationalID:    "012345678901",
 		DateOfBirth:   "1995-01-01",
 		MonthlyIncome: 15_000_000,
+		Status:        string(ProfileStatusPending),
 		CreatedAt:     "2026-08-17T08:00:00.123456789Z",
 		UpdatedAt:     "2026-08-18T08:30:00+07:00",
 	}

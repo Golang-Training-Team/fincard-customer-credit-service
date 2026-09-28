@@ -6,10 +6,12 @@ import (
 )
 
 const (
-	customerEventBusName         = "default"
-	customerEventSource          = "fincard-customer-credit-service"
-	customerRegisteredDetailType = "CustomerRegistered"
-	customerRegisteredVersion    = "1.0"
+	customerEventBusName              = "default"
+	customerEventSource               = "fincard-customer-credit-service"
+	customerRegisteredDetailType      = "CustomerRegistered"
+	customerRegisteredVersion         = "1.0"
+	customerProfileReviewedDetailType = "CustomerProfileReviewed"
+	customerProfileReviewedVersion    = "1.0"
 )
 
 // RegisteredEvent describes a successfully registered customer profile.
@@ -37,6 +39,26 @@ type RegisteredData struct {
 	MonthlyIncome int64
 	Email         string
 	CreatedAt     time.Time
+}
+
+type profileReviewedEvent struct {
+	Metadata profileReviewedMetadata `json:"metadata"`
+	Data     profileReviewedData     `json:"data"`
+}
+
+type profileReviewedMetadata struct {
+	EventID       string    `json:"event_id"`
+	CorrelationID string    `json:"correlation_id"`
+	Timestamp     time.Time `json:"timestamp"`
+	Version       string    `json:"version"`
+	SourceService string    `json:"source_service"`
+}
+
+type profileReviewedData struct {
+	CustomerID string        `json:"customer_id"`
+	Status     ProfileStatus `json:"status"`
+	ReviewedBy string        `json:"reviewed_by"`
+	ReviewedAt time.Time     `json:"reviewed_at"`
 }
 
 // EventPublisher publishes customer domain events.
