@@ -64,7 +64,7 @@ func (publisher *EventBridgePublisher) PublishCustomerRegistered(
 	output, err := publisher.client.PutEvents(ctx, &eventbridge.PutEventsInput{
 		Entries: []eventbridgetypes.PutEventsRequestEntry{{
 			EventBusName: aws.String(publisher.busName),
-			Source:       aws.String(customerEventSource),
+			Source:       aws.String(EventSource),
 			DetailType:   aws.String(customerRegisteredDetailType),
 			Detail:       aws.String(string(detail)),
 		}},

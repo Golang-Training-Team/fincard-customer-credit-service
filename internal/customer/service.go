@@ -102,7 +102,7 @@ func (service *Service) newRegisteredEvent(profile Profile, input CreateProfileI
 			CorrelationID: input.CorrelationID,
 			Timestamp:     service.now().UTC(),
 			Version:       customerRegisteredVersion,
-			SourceService: customerEventSource,
+			SourceService: EventSource,
 		},
 		Data: RegisteredData{
 			CustomerID:    profile.CustomerID,

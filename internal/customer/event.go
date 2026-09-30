@@ -6,7 +6,13 @@ import (
 )
 
 const (
-	customerEventSource               = "fincard.customer-credit"
+	// EventSource is the standardized domain event source shared by every event this
+	// service publishes. Exported so the other event packages can pin themselves to it
+	// instead of re-declaring a literal that can silently drift.
+	EventSource = "fincard.customer-credit"
+	// customerEventSource aliases the exported source for in-package use, so the
+	// CustomerProfileReviewed outbox path added in Subtask 3 stays a single literal.
+	customerEventSource               = EventSource
 	customerRegisteredDetailType      = "CustomerRegistered"
 	customerRegisteredVersion         = "1.0"
 	customerProfileReviewedDetailType = "CustomerProfileReviewed"

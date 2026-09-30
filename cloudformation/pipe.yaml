@@ -12,9 +12,16 @@ Parameters:
     Default: dev
     AllowedValues:
       - dev
-      - staging
       - prod
     Description: Deployment environment
+  EnableDLQ:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Whether to route failed pipe events to the dead-letter queue
+
+Conditions:
+  HasDLQ: !Equals [!Ref EnableDLQ, "true"]
 
 Resources:
   # Outbox Pipe Role
@@ -42,31 +49,44 @@ Resources:
                   - dynamodb:ListStreams
                 Resource:
                   - Fn::ImportValue: !Sub "${AppName}-outbox-table-stream-arn-${EnvironmentName}"
-              - Effect: Allow
-                Action:
-                  - events:PutEvents
-                Resource: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
+              - Action: "events:PutEvents"
+                Effect: Allow
+                Resource:
+                  Fn::ImportValue: !Sub "fincard-event-bus-arn-${EnvironmentName}"
+              - !If
+                - HasDLQ
+                - Action: "sqs:SendMessage"
+                  Effect: Allow
+                  Resource:
+                    Fn::ImportValue: !Sub "fincard-event-bus-dlq-arn-${EnvironmentName}"
+                - !Ref "AWS::NoValue"
 
   # EventBridge Pipe for Outbox Pattern
   OutboxPipe:
     Type: AWS::Pipes::Pipe
     Properties:
       Name: !Sub ${AppName}-outbox-pipe-${EnvironmentName}
-      Description: Pipes events from DynamoDB Outbox table to EventBridge
+      Description: Pipes events from DynamoDB Outbox table to the shared FinCard event bus
       RoleArn: !GetAtt OutboxPipeRole.Arn
       Source:
         Fn::ImportValue: !Sub "${AppName}-outbox-table-stream-arn-${EnvironmentName}"
       SourceParameters:
         DynamoDBStreamParameters:
-          StartingPosition: LATEST
+          StartingPosition: TRIM_HORIZON
           BatchSize: 10
           MaximumRetryAttempts: 3
         FilterCriteria:
           Filters:
             - Pattern: '{"eventName":["INSERT"]}'
-      Target: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
+      Target:
+        Fn::ImportValue: !Sub "fincard-event-bus-arn-${EnvironmentName}"
       TargetParameters:
         InputTemplate: <$.dynamodb.NewImage.Payload.S>
         EventBridgeEventBusParameters:
           DetailType: "$.dynamodb.NewImage.DetailType.S"
           Source: "$.dynamodb.NewImage.Source.S"
+        DeadLetterConfig: !If
+          - HasDLQ
+          - Arn:
+              Fn::ImportValue: !Sub "fincard-event-bus-dlq-arn-${EnvironmentName}"
+          - !Ref "AWS::NoValue"

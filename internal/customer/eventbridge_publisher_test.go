@@ -49,8 +49,8 @@ func TestEventBridgePublisherPublishesCustomerRegisteredEnvelopeAndDetail(t *tes
 	if aws.ToString(entry.EventBusName) != testEventBusName {
 		t.Fatalf("EventBusName = %q, want %q", aws.ToString(entry.EventBusName), testEventBusName)
 	}
-	if aws.ToString(entry.Source) != customerEventSource {
-		t.Fatalf("Source = %q, want %q", aws.ToString(entry.Source), customerEventSource)
+	if aws.ToString(entry.Source) != EventSource {
+		t.Fatalf("Source = %q, want %q", aws.ToString(entry.Source), EventSource)
 	}
 	if aws.ToString(entry.Source) != "fincard.customer-credit" {
 		t.Fatalf("Source = %q, want the standardized domain value %q",
@@ -161,7 +161,7 @@ func publisherTestEvent() RegisteredEvent {
 		Metadata: RegisteredMetadata{
 			EventID: "c4b8e21a-9f4a-4a8b-821b-6f8a3c202609", CorrelationID: "correlation-1",
 			Timestamp: time.Date(2026, time.September, 3, 9, 30, 0, 123, time.FixedZone("ICT", 7*60*60)),
-			Version:   customerRegisteredVersion, SourceService: customerEventSource,
+			Version:   customerRegisteredVersion, SourceService: EventSource,
 		},
 		Data: RegisteredData{
 			CustomerID: "cust_01HX98Z2Y", FullName: "Nguyen Van A", PhoneNumber: "+84901234567",

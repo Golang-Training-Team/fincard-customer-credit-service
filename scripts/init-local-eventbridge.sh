@@ -108,7 +108,7 @@ echo "Card application queue: $CARD_QUEUE_URL"
 echo "Customer profile queue: $PROFILE_QUEUE_URL"
 echo "Event delivery DLQ ARN: $DLQ_ARN"
 
-create_rule "card-application-approved-rule" "fincard-customer-credit-service" "CardApplicationApproved" "$CARD_QUEUE_ARN"
+create_rule "card-application-approved-rule" "fincard.customer-credit" "CardApplicationApproved" "$CARD_QUEUE_ARN"
 create_rule "customer-profile-reviewed-rule" "fincard.customer-credit" "CustomerProfileReviewed" "$PROFILE_QUEUE_ARN"
 
 rm -f "$TARGETS_FILE"

@@ -18,6 +18,10 @@ const (
 	dlqName          = "fincard-event-bus-dlq-local"
 	defaultBusName   = `"default"`
 	eventBusVariable = `EVENT_BUS_NAME="` + eventBusName + `"`
+	// eventSource is the standardized domain source every event this service publishes
+	// carries, so the local rule must match it or no local event reaches the queue.
+	eventSource = "fincard.customer-credit"
+	ruleName    = "card-application-approved-rule"
 )
 
 // readScript loads a bootstrap script from this directory.
@@ -112,6 +116,32 @@ func TestEventBridgeScriptWiresTargetDLQ(t *testing.T) {
 	if !strings.Contains(script, `--targets "file://`) {
 		t.Errorf("%s must pass the target JSON to put-targets via file://, not as an inline "+
 			"--targets shorthand string", eventbusScript)
+	}
+}
+
+// TestEventBridgeScriptMatchesStandardizedEventSource asserts the approved-application rule
+// matches the domain source the service actually publishes. The script builds the pattern
+// dynamically inside create_rule from its second argument, so the assertion targets the call
+// site rather than a literal --event-pattern string that only the pre-refactor script had.
+func TestEventBridgeScriptMatchesStandardizedEventSource(t *testing.T) {
+	script := readScript(t, eventbusScript)
+
+	// The helper must interpolate both the source and the detail-type into the pattern.
+	if !strings.Contains(script, `--event-pattern "{\"source\":[\"$event_source\"],\"detail-type\":[\"$detail_type\"]}"`) {
+		t.Errorf("%s create_rule must build --event-pattern from its source and detail-type arguments",
+			eventbusScript)
+	}
+
+	// The approved rule must be created with the standardized source, not the service name.
+	want := `create_rule "` + ruleName + `" "` + eventSource + `" "CardApplicationApproved"`
+	if !strings.Contains(script, want) {
+		t.Errorf("%s must create rule %q with the standardized source:\n%s", eventbusScript, ruleName, want)
+	}
+
+	if strings.Contains(script, `create_rule "`+ruleName+`" "fincard-customer-credit-service"`) {
+		t.Errorf("%s must not keep matching the service-name source %q: that source publishes no "+
+			"events any more, so the rule would match nothing", eventbusScript,
+			"fincard-customer-credit-service")
 	}
 }
 
