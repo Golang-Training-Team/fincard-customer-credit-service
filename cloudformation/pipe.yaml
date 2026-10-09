@@ -28,7 +28,6 @@ Resources:
   OutboxPipeRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub ${AppName}-outbox-pipe-role-${EnvironmentName}
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -65,7 +64,6 @@ Resources:
   OutboxPipe:
     Type: AWS::Pipes::Pipe
     Properties:
-      Name: !Sub ${AppName}-outbox-pipe-${EnvironmentName}
       Description: Pipes events from DynamoDB Outbox table to the shared FinCard event bus
       RoleArn: !GetAtt OutboxPipeRole.Arn
       Source:
