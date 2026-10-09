@@ -16,7 +16,7 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/docs"
+
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/Golang-Training-Team/pkg/common/middleware"
@@ -104,7 +104,7 @@ func newTestRouter(db health.DynamoDBPinger) http.Handler {
 		health.NewHandler(db),
 		customer.NewHandler(&mockProfileCreator{}),
 		cardapplication.NewHandler(&mockCardAppService{}),
-		docs.NewHandler([]byte("openapi: 3.0.0")),
+
 	)
 }
 
@@ -197,7 +197,7 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 		health.NewHandler(&mockDB{}),
 		customer.NewHandler(creator),
 		cardapplication.NewHandler(&mockCardAppService{}),
-		docs.NewHandler(nil),
+
 	)
 
 	tests := []struct {
@@ -254,7 +254,7 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 		health.NewHandler(&mockDB{}),
 		customer.NewHandler(service),
 		cardapplication.NewHandler(&mockCardAppService{}),
-		docs.NewHandler(nil),
+
 	)
 
 	tests := []struct {
@@ -300,7 +300,7 @@ func TestRouter_CustomerStatusUpdateAuthorization(t *testing.T) {
 		health.NewHandler(&mockDB{}),
 		customer.NewHandler(service),
 		cardapplication.NewHandler(&mockCardAppService{}),
-		docs.NewHandler(nil),
+
 	)
 
 	tests := []struct {
@@ -365,7 +365,7 @@ func TestRouter_CardApplicationListAuthorization(t *testing.T) {
 		health.NewHandler(&mockDB{}),
 		customer.NewHandler(&mockProfileCreator{}),
 		cardapplication.NewHandler(cardAppService),
-		docs.NewHandler(nil),
+
 	)
 
 	tests := []struct {
@@ -404,32 +404,3 @@ func TestRouter_CardApplicationListAuthorization(t *testing.T) {
 	}
 }
 
-func TestRouter_SwaggerUIRegistered(t *testing.T) {
-	r := newTestRouter(&mockDB{})
-
-	req := httptest.NewRequest(http.MethodGet, "/swagger", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-	if !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
-		t.Fatalf("expected Content-Type text/html, got %s", rec.Header().Get("Content-Type"))
-	}
-}
-
-func TestRouter_SwaggerSpecRegistered(t *testing.T) {
-	r := newTestRouter(&mockDB{})
-
-	req := httptest.NewRequest(http.MethodGet, "/swagger.yaml", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-	if !strings.Contains(rec.Header().Get("Content-Type"), "application/yaml") {
-		t.Fatalf("expected Content-Type application/yaml, got %s", rec.Header().Get("Content-Type"))
-	}
-}

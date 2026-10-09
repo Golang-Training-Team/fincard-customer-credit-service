@@ -72,6 +72,16 @@ steps:
         concurrency: 1
         concurrency_group: "deploy-dev-infra"
 
+      - wait
+
+      - label: ":s3: Upload Swagger spec to S3"
+        key: "dev-swagger-spec"
+        branches: "main feature/*"
+        depends_on: "dev-infra"
+        agents: *default_agents
+        command: "make deploy-swagger-spec CONFIG=dev"
+
+
   - block: ":rocket: Release to PROD?"
     key: "release-prod"
     branches: "main"
@@ -110,3 +120,12 @@ steps:
         command: "make deploy-infra CONFIG=prod"
         concurrency: 1
         concurrency_group: "deploy-prod-infra"
+
+      - wait
+
+      - label: ":s3: Upload Swagger spec to S3"
+        key: "prod-swagger-spec"
+        branches: "main"
+        depends_on: "prod-infra"
+        agents: *default_agents
+        command: "make deploy-swagger-spec CONFIG=prod"
