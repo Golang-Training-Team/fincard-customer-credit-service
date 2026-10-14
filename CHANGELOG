@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.24.0]
+
+### Changed
+
+- Migrated Swagger UI documentation out of the application binary to a centralized S3 bucket and API Gateway integration.
+- Removed `docs` embedded package and Swagger HTTP handlers.
+- Added `deploy-swagger-spec` step in `Makefile` and CI/CD pipeline to upload `swagger.yaml` to S3 and register the URL in SSM Parameter Store.
+
 ## [0.23.0] - 2026-09-29
 
 ### Added
