@@ -14,10 +14,16 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
-
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/approvecard"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/createcard"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/createcustomerprofile"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/docs"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/getcustomerprofile"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/getsubmittedcard"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/model"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/rejectcard"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/updatecustomerprofile"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 	"github.com/Golang-Training-Team/pkg/common/middleware"
 )
@@ -26,21 +32,21 @@ type mockCardAppService struct {
 	listCalls int
 }
 
-func (m *mockCardAppService) CreateCardApplication(_ context.Context, _ string, _ cardapplication.CardApplicationRequest) (cardapplication.CardApplication, error) {
-	return cardapplication.CardApplication{ID: "mock-id"}, nil
+func (m *mockCardAppService) CreateCardApplication(_ context.Context, _ string, _ model.CardApplicationRequest) (model.CardApplication, error) {
+	return model.CardApplication{ID: "mock-id"}, nil
 }
 
-func (m *mockCardAppService) ListApplicationsByCustomer(_ context.Context, _ string, _ int32, _ string) ([]cardapplication.CardApplication, string, error) {
+func (m *mockCardAppService) ListApplicationsByCustomer(_ context.Context, _ string, _ int32, _ string) ([]model.CardApplication, string, error) {
 	m.listCalls++
-	return []cardapplication.CardApplication{{ID: "mock-id"}}, "", nil
+	return []model.CardApplication{{ID: "mock-id"}}, "", nil
 }
 
-func (m *mockCardAppService) ApproveApplication(_ context.Context, _ string, _ cardapplication.ApproveApplicationRequest, _ string) (cardapplication.CardApplication, error) {
-	return cardapplication.CardApplication{ID: "mock-id"}, nil
+func (m *mockCardAppService) ApproveApplication(_ context.Context, _ string, _ model.ApproveApplicationRequest, _ string) (model.CardApplication, error) {
+	return model.CardApplication{ID: "mock-id"}, nil
 }
 
-func (m *mockCardAppService) RejectApplication(_ context.Context, _ string, _ cardapplication.RejectApplicationRequest, _ string) (cardapplication.CardApplication, error) {
-	return cardapplication.CardApplication{ID: "mock-id"}, nil
+func (m *mockCardAppService) RejectApplication(_ context.Context, _ string, _ model.RejectApplicationRequest, _ string) (model.CardApplication, error) {
+	return model.CardApplication{ID: "mock-id"}, nil
 }
 
 // mockDB implements health.DynamoDBPinger for router-level tests.
@@ -52,39 +58,39 @@ type mockProfileCreator struct {
 	calls       int
 	getCalls    int
 	updateCalls int
-	input       customer.CreateProfileInput
+	input       model.CreateProfileInput
 }
 
-func (creator *mockProfileCreator) CreateProfile(_ context.Context, input customer.CreateProfileInput) (customer.Profile, error) {
+func (creator *mockProfileCreator) CreateProfile(_ context.Context, input model.CreateProfileInput) (model.Profile, error) {
 	creator.calls++
 	creator.input = input
-	return customer.Profile{
+	return model.Profile{
 		CustomerID: input.CustomerID,
 		FullName:   input.FullName,
 		NationalID: input.NationalID,
-		Status:     customer.ProfileStatusPending,
+		Status:     model.ProfileStatusPending,
 		CreatedAt:  time.Date(2026, time.August, 17, 8, 0, 0, 0, time.UTC),
 	}, nil
 }
 
-func (creator *mockProfileCreator) GetProfile(_ context.Context, customerID string) (customer.Profile, error) {
+func (creator *mockProfileCreator) GetProfile(_ context.Context, customerID string) (model.Profile, error) {
 	creator.getCalls++
-	return customer.Profile{
+	return model.Profile{
 		CustomerID:    customerID,
 		FullName:      "Nguyen Van A",
 		PhoneNumber:   "+84901234567",
 		NationalID:    "012345678901",
 		DateOfBirth:   "1995-01-01",
 		MonthlyIncome: 15_000_000,
-		Status:        customer.ProfileStatusPending,
+		Status:        model.ProfileStatusPending,
 	}, nil
 }
 
 func (creator *mockProfileCreator) UpdateProfileStatus(
-	_ context.Context, customerID string, status customer.ProfileStatus, _ string,
-) (customer.Profile, error) {
+	_ context.Context, customerID string, status model.ProfileStatus, _ string,
+) (model.Profile, error) {
 	creator.updateCalls++
-	return customer.Profile{
+	return model.Profile{
 		CustomerID: customerID, FullName: "Nguyen Van A", PhoneNumber: "+84901234567",
 		NationalID: "012345678901", DateOfBirth: "1995-01-01", MonthlyIncome: 15_000_000,
 		Status: status,
@@ -102,9 +108,14 @@ func newTestRouter(db health.DynamoDBPinger) http.Handler {
 	gin.SetMode(gin.TestMode)
 	return internal.NewRouter(
 		health.NewHandler(db),
-		customer.NewHandler(&mockProfileCreator{}),
-		cardapplication.NewHandler(&mockCardAppService{}),
-
+		createcustomerprofile.NewHandler(&mockProfileCreator{}),
+		getcustomerprofile.NewHandler(&mockProfileCreator{}),
+		updatecustomerprofile.NewHandler(&mockProfileCreator{}),
+		createcard.NewHandler(&mockCardAppService{}),
+		getsubmittedcard.NewHandler(&mockCardAppService{}),
+		approvecard.NewHandler(&mockCardAppService{}),
+		rejectcard.NewHandler(&mockCardAppService{}),
+		docs.NewHandler([]byte("openapi: 3.0.0")),
 	)
 }
 
@@ -195,9 +206,14 @@ func TestRouter_CustomerCreateAuthorization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := internal.NewRouter(
 		health.NewHandler(&mockDB{}),
-		customer.NewHandler(creator),
-		cardapplication.NewHandler(&mockCardAppService{}),
-
+		createcustomerprofile.NewHandler(creator),
+		getcustomerprofile.NewHandler(creator),
+		updatecustomerprofile.NewHandler(creator),
+		createcard.NewHandler(&mockCardAppService{}),
+		getsubmittedcard.NewHandler(&mockCardAppService{}),
+		approvecard.NewHandler(&mockCardAppService{}),
+		rejectcard.NewHandler(&mockCardAppService{}),
+		docs.NewHandler(nil),
 	)
 
 	tests := []struct {
@@ -252,9 +268,14 @@ func TestRouter_CustomerGetAuthorization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := internal.NewRouter(
 		health.NewHandler(&mockDB{}),
-		customer.NewHandler(service),
-		cardapplication.NewHandler(&mockCardAppService{}),
-
+		createcustomerprofile.NewHandler(service),
+		getcustomerprofile.NewHandler(service),
+		updatecustomerprofile.NewHandler(service),
+		createcard.NewHandler(&mockCardAppService{}),
+		getsubmittedcard.NewHandler(&mockCardAppService{}),
+		approvecard.NewHandler(&mockCardAppService{}),
+		rejectcard.NewHandler(&mockCardAppService{}),
+		docs.NewHandler(nil),
 	)
 
 	tests := []struct {
@@ -298,9 +319,14 @@ func TestRouter_CustomerStatusUpdateAuthorization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := internal.NewRouter(
 		health.NewHandler(&mockDB{}),
-		customer.NewHandler(service),
-		cardapplication.NewHandler(&mockCardAppService{}),
-
+		createcustomerprofile.NewHandler(service),
+		getcustomerprofile.NewHandler(service),
+		updatecustomerprofile.NewHandler(service),
+		createcard.NewHandler(&mockCardAppService{}),
+		getsubmittedcard.NewHandler(&mockCardAppService{}),
+		approvecard.NewHandler(&mockCardAppService{}),
+		rejectcard.NewHandler(&mockCardAppService{}),
+		docs.NewHandler(nil),
 	)
 
 	tests := []struct {
@@ -344,7 +370,7 @@ func TestRouter_CustomerStatusUpdateAuthorization(t *testing.T) {
 func TestRouter_CardApplicationRoutesRemainRegistered(t *testing.T) {
 	router := newTestRouter(&mockDB{})
 
-	bodyBytes, _ := json.Marshal(cardapplication.CardApplicationRequest{CreditLimitRequested: 50_000_000})
+	bodyBytes, _ := json.Marshal(model.CardApplicationRequest{CreditLimitRequested: 50_000_000})
 	request := httptest.NewRequest(http.MethodPost, "/v1/card-applications", bytes.NewBuffer(bodyBytes))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set(middleware.UserIDHeader, "customer-1")
@@ -363,9 +389,14 @@ func TestRouter_CardApplicationListAuthorization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := internal.NewRouter(
 		health.NewHandler(&mockDB{}),
-		customer.NewHandler(&mockProfileCreator{}),
-		cardapplication.NewHandler(cardAppService),
-
+		createcustomerprofile.NewHandler(&mockProfileCreator{}),
+		getcustomerprofile.NewHandler(&mockProfileCreator{}),
+		updatecustomerprofile.NewHandler(&mockProfileCreator{}),
+		createcard.NewHandler(cardAppService),
+		getsubmittedcard.NewHandler(cardAppService),
+		approvecard.NewHandler(cardAppService),
+		rejectcard.NewHandler(cardAppService),
+		docs.NewHandler(nil),
 	)
 
 	tests := []struct {

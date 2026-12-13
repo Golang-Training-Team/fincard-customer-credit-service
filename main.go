@@ -10,14 +10,20 @@ import (
 	"time"
 
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardapplication"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/cardrule"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/approvecard"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/config"
-	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/customer"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/createcard"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/createcustomerprofile"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/docs"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/eventbridge"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/getcardrule"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/getcustomerprofile"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/getsubmittedcard"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/health"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/httpclient"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/rejectcard"
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/store"
+	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/updatecustomerprofile"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
 
@@ -71,21 +77,48 @@ func run() error {
 		logger.ErrorContext(context.Background(), "EVENT_BUS_NAME is required to initialize the EventBridge publisher")
 		return fmt.Errorf("EVENT_BUS_NAME is required")
 	}
-	profileRepository := customer.NewDynamoDBProfileRepository(
+	profileStore := store.NewCustomerProfileStore(
 		dbClient, envConfig.DynamoDBTable, envConfig.DynamoDBOutboxTable,
 	)
-	eventPublisher := customer.NewEventBridgePublisher(eventBridgeClient, envConfig.EventBusName)
-	profileService := customer.NewService(profileRepository, eventPublisher)
-	customerHandler := customer.NewHandler(profileService)
+	eventPublisher := eventbridge.NewCustomerRegisteredPublisher(eventBridgeClient, envConfig.EventBusName)
+	onboardService := createcustomerprofile.NewService(profileStore, eventPublisher)
+	onboardHandler := createcustomerprofile.NewHandler(onboardService)
 
-	cardRuleRepository := cardrule.NewRepository(dbClient, envConfig.DynamoDBSharedDataTable)
-	cardRuleService := cardrule.NewService(cardRuleRepository)
+	getProfileService := getcustomerprofile.NewService(profileStore)
+	getProfileHandler := getcustomerprofile.NewHandler(getProfileService)
 
-	cardAppRepository := cardapplication.NewRepository(dbClient, envConfig.DynamoDBTable, envConfig.DynamoDBOutboxTable)
-	cardAppService := cardapplication.NewService(cardAppRepository, cardRuleService, profileService)
-	cardAppHandler := cardapplication.NewHandler(cardAppService)
+	updateProfileService := updatecustomerprofile.NewService(profileStore)
+	updateProfileHandler := updatecustomerprofile.NewHandler(updateProfileService)
 
-	router := internal.NewRouter(healthHandler, customerHandler, cardAppHandler)
+	cardRuleStore := store.NewCardRuleStore(dbClient, envConfig.DynamoDBSharedDataTable)
+	cardRuleService := getcardrule.NewService(cardRuleStore)
+
+	cardAppStore := store.NewCardApplicationStore(dbClient, envConfig.DynamoDBTable, envConfig.DynamoDBOutboxTable)
+	createCardService := createcard.NewService(cardAppStore, cardRuleService, getProfileService)
+	createCardHandler := createcard.NewHandler(createCardService)
+
+	getSubmittedCardService := getsubmittedcard.NewService(cardAppStore)
+	getSubmittedCardHandler := getsubmittedcard.NewHandler(getSubmittedCardService)
+
+	approveCardService := approvecard.NewService(cardAppStore, getProfileService)
+	approveCardHandler := approvecard.NewHandler(approveCardService)
+
+	rejectCardService := rejectcard.NewService(cardAppStore)
+	rejectCardHandler := rejectcard.NewHandler(rejectCardService)
+
+	docsHandler := docs.NewHandler(swaggerSpec)
+
+	router := internal.NewRouter(
+		healthHandler,
+		onboardHandler,
+		getProfileHandler,
+		updateProfileHandler,
+		createCardHandler,
+		getSubmittedCardHandler,
+		approveCardHandler,
+		rejectCardHandler,
+		docsHandler,
+	)
 
 	// 6. Start HTTP server with slowloris protection.
 	srv := &http.Server{
