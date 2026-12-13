@@ -155,44 +155,6 @@ paths:
                         type: string
                   ChallengeParameters:
                     type: object
-  /health:
-    get:
-      operationId: getLiveness
-      security: []
-      summary: Liveness probe
-      responses:
-        "200":
-          description: Service process is running.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LivenessResponse"
-              example:
-                status: UP
-  /ready:
-    get:
-      operationId: getReadiness
-      security: []
-      summary: DynamoDB readiness probe
-      responses:
-        "200":
-          description: Service and DynamoDB are ready.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ReadinessResponse"
-              example:
-                status: READY
-                database: UP
-        "503":
-          description: DynamoDB is unavailable.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ReadinessResponse"
-              example:
-                status: DOWN
-                database: DOWN
   /v1/customers:
     post:
       operationId: createCustomerProfile
@@ -702,33 +664,6 @@ components:
           type: string
         details:
           nullable: true
-    LivenessResponse:
-      type: object
-      required:
-        - status
-      properties:
-        status:
-          type: string
-          enum: [UP]
-    ReadinessResponse:
-      type: object
-      required:
-        - status
-        - database
-      properties:
-        status:
-          type: string
-          enum: [READY, DOWN]
-        database:
-          type: string
-          enum: [UP, DOWN]
-    StatusResponse:
-      type: object
-      required:
-        - status
-      properties:
-        status:
-          type: string
 
     SubmitCardApplicationRequest:
       type: object

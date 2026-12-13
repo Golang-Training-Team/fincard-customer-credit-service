@@ -435,32 +435,3 @@ func TestRouter_CardApplicationListAuthorization(t *testing.T) {
 	}
 }
 
-func TestRouter_SwaggerUIRegistered(t *testing.T) {
-	r := newTestRouter(&mockDB{})
-
-	req := httptest.NewRequest(http.MethodGet, "/swagger", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-	if !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
-		t.Fatalf("expected Content-Type text/html, got %s", rec.Header().Get("Content-Type"))
-	}
-}
-
-func TestRouter_SwaggerSpecRegistered(t *testing.T) {
-	r := newTestRouter(&mockDB{})
-
-	req := httptest.NewRequest(http.MethodGet, "/swagger.yaml", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-	if !strings.Contains(rec.Header().Get("Content-Type"), "application/yaml") {
-		t.Fatalf("expected Content-Type application/yaml, got %s", rec.Header().Get("Content-Type"))
-	}
-}

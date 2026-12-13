@@ -38,8 +38,6 @@ func NewRouter(
 
 	r.GET("/health", healthHandler.Liveness)
 	r.GET("/ready", healthHandler.Readiness)
-	r.GET("/swagger", docsHandler.UI)
-	r.GET("/swagger.yaml", docsHandler.Spec)
 
 	v1 := r.Group("/v1")
 	{

@@ -83,6 +83,10 @@ IMAGE_TAG = $(CONFIG)-$(if $(BUILDKITE_COMMIT),$(BUILDKITE_COMMIT),latest)
 IMAGE_URL = $(ECR_REGISTRY)/$(APP_NAME):$(IMAGE_TAG)
 LATEST_IMAGE = $(ECR_REGISTRY)/$(APP_NAME):$(CONFIG)-latest
 
+SWAGGER_BUCKET_NAME = fincard-swagger-bucket-$(CONFIG)
+SWAGGER_SPEC_URL = https://$(SWAGGER_BUCKET_NAME).s3.$(AWS_REGION).amazonaws.com/$(APP_NAME)/swagger.yaml
+SWAGGER_SSM_PARAM = /fincard/$(CONFIG)/swagger/urls
+
 deploy-ecr: ## Deploy CloudFormation Stack: ECR Repository
 	aws cloudformation deploy --template-file cloudformation/ecr.yaml --stack-name "$(APP_NAME)-ecr" \
 		--no-fail-on-empty-changeset --parameter-overrides AppName="$(APP_NAME)"
@@ -112,3 +116,12 @@ deploy-infra: ## Deploy DynamoDB and ECS Service
 		AppConfigPath="config/$(CONFIG)/settings.cfg"
 
 deploy: build-image push-image deploy-ecr deploy-infra
+
+deploy-swagger-spec: ## Upload Swagger spec to S3 and update SSM
+	@echo "=== Deploying Swagger Spec to S3 ($(CONFIG)) ==="
+	sed "s|url: /|url: $(API_GATEWAY_URL)|" swagger.yaml > /tmp/swagger-deploy.yaml
+	aws s3 cp /tmp/swagger-deploy.yaml s3://$(SWAGGER_BUCKET_NAME)/$(APP_NAME)/swagger.yaml
+	@CURRENT=$$(aws ssm get-parameter --name "$(SWAGGER_SSM_PARAM)" --query "Parameter.Value" --output text 2>/dev/null || echo "[]"); \
+	[ -z "$$CURRENT" ] && CURRENT="[]"; \
+	UPDATED=$$(echo "$$CURRENT" | jq -c 'map(select(.name != "$(APP_NAME)")) + [{"url": "$(SWAGGER_SPEC_URL)", "name": "$(APP_NAME)"}]'); \
+	aws ssm put-parameter --name "$(SWAGGER_SSM_PARAM)" --value "$$UPDATED" --type String --overwrite

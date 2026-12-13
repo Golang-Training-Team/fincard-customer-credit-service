@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -27,9 +26,6 @@ import (
 	"github.com/Golang-Training-Team/fincard-customer-credit-service/internal/updatecustomerprofile"
 	"github.com/Golang-Training-Team/pkg/common/logger"
 )
-
-//go:embed swagger.yaml
-var swaggerSpec []byte
 
 func main() {
 	if err := run(); err != nil {
